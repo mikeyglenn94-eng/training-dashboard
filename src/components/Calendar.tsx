@@ -14,6 +14,13 @@ type Clip = { ids: number[]; label: string; first: string; multiDay: boolean };
 type Editing = { id?: number; day: string; kind: Kind; title: string; notes: string };
 
 const CLIP_KEY = "td_clipboard";
+const FILTER_KEY = "td_filter";
+type Filter = "all" | "run" | "lift";
+const FILTERS: { id: Filter; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "run", label: "Running" },
+  { id: "lift", label: "Lifting" },
+];
 
 function fmt(day: string, opts: Intl.DateTimeFormatOptions) {
   const [y, m, d] = day.split("-").map(Number);
@@ -31,7 +38,11 @@ export default function Calendar(props: {
   planned: CalPlanned[];
   acts: CalActivity[];
 }) {
-  const { view, date, days, month, today, prev, next, planned, acts } = props;
+  const { view, date, days, month, today, prev, next } = props;
+  const [filter, setFilter] = useState<Filter>("all");
+  const match = (k: Kind) => filter === "all" || (filter === "run" ? k === "run" : k === "strength");
+  const planned = props.planned.filter((p) => match(p.kind));
+  const acts = props.acts.filter((a) => match(a.kind));
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [clip, setClip] = useState<Clip | null>(null);
@@ -46,6 +57,8 @@ export default function Calendar(props: {
       const raw = localStorage.getItem(CLIP_KEY);
       // eslint-disable-next-line react-hooks/set-state-in-effect
       if (raw) setClip(JSON.parse(raw));
+      const f = localStorage.getItem(FILTER_KEY);
+      if (f === "run" || f === "lift") setFilter(f);
     } catch {}
   }, []);
 
@@ -140,11 +153,26 @@ export default function Calendar(props: {
         </div>
       </div>
 
-      {!selecting && (
-        <button onClick={() => setSelecting(true)} className="mb-3 text-sm font-medium text-lime-400">
-          Select sessions to copy
-        </button>
-      )}
+      <div className="mb-3 flex items-center gap-2">
+        {FILTERS.map((f) => (
+          <button
+            key={f.id}
+            onClick={() => {
+              setFilter(f.id);
+              setSelected(new Set());
+              try { localStorage.setItem(FILTER_KEY, f.id); } catch {}
+            }}
+            className={`rounded-full border px-3 py-1 text-sm font-medium ${filter === f.id ? "border-lime-400 bg-lime-400 text-zinc-950" : "border-white/10 text-zinc-300"}`}
+          >
+            {f.label}
+          </button>
+        ))}
+        {!selecting && (
+          <button onClick={() => setSelecting(true)} className="ml-auto text-sm font-medium text-lime-400">
+            Select
+          </button>
+        )}
+      </div>
 
       {view === "week" && clip?.multiDay && !selecting && (
         <button disabled={pending} onClick={() => paste(days[0], true)} className="btn-primary mb-3 w-full">
@@ -193,7 +221,7 @@ export default function Calendar(props: {
                     )}
                     {!selecting && (
                       <button
-                        onClick={() => setEditing({ day: d, kind: "run", title: "", notes: "" })}
+                        onClick={() => setEditing({ day: d, kind: filter === "lift" ? "strength" : "run", title: "", notes: "" })}
                         className="h-7 w-7 rounded-lg text-lg leading-none text-zinc-400 active:bg-white/5"
                         aria-label="Add session"
                       >
@@ -202,7 +230,7 @@ export default function Calendar(props: {
                     )}
                   </div>
                 </div>
-                {items.length === 0 && extra.length === 0 && <p className="mt-1 text-sm text-zinc-500">Rest</p>}
+                {items.length === 0 && extra.length === 0 && <p className="mt-1 text-sm text-zinc-500">{filter === "all" ? "Rest" : filter === "run" ? "No running" : "No lifting"}</p>}
                 <ul className="mt-1 space-y-1.5">
                   {items.map((p) => (
                     <SessionCard
