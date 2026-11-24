@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { COOKIE, safeEqual, sessionToken } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import { addDays, isDay, weekStart } from "@/lib/dates";
+import { addDays, diffDays, isDay, weekStart } from "@/lib/dates";
 import { KINDS } from "@/lib/sports";
 import { syncStrava } from "@/lib/strava";
 import type { Exercise } from "@/lib/data";
@@ -41,6 +41,52 @@ export async function addPlanned(form: FormData) {
   await sql("INSERT INTO planned (day, kind, title, notes) VALUES ($1,$2,$3,$4)", [
     day, kind, title, str(form, "notes", 1000),
   ]);
+  revalidatePath("/", "layout");
+}
+
+export async function savePlanned(form: FormData) {
+  const id = Number(form.get("id") || 0);
+  const day = str(form, "day");
+  const kind = str(form, "kind");
+  const title = str(form, "title") || KINDS.find((k) => k.id === kind)?.label || "Session";
+  const notes = str(form, "notes", 4000);
+  if (!isDay(day) || !KINDS.some((k) => k.id === kind)) return;
+  if (id) {
+    await sql("UPDATE planned SET day=$1, kind=$2, title=$3, notes=$4 WHERE id=$5", [day, kind, title, notes, id]);
+  } else {
+    await sql("INSERT INTO planned (day, kind, title, notes) VALUES ($1,$2,$3,$4)", [day, kind, title, notes]);
+  }
+  revalidatePath("/", "layout");
+}
+
+function cleanIds(ids: unknown): number[] {
+  return Array.isArray(ids) ? ids.map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 500) : [];
+}
+
+/** Copy sessions so the earliest one lands on `target`, keeping the gaps between them. */
+export async function pastePlanned(ids: number[], target: string, alignWeek = false): Promise<number> {
+  const list = cleanIds(ids);
+  if (!list.length || !isDay(target)) return 0;
+  const rows = await sql(
+    `SELECT * FROM planned WHERE id IN (${list.map((_, i) => `$${i + 1}`).join(",")}) ORDER BY day, id`,
+    list,
+  );
+  if (!rows.length) return 0;
+  // alignWeek keeps every session on the same weekday (Monday lands on Monday).
+  const offset = alignWeek ? diffDays(weekStart(rows[0].day), weekStart(target)) : diffDays(rows[0].day, target);
+  for (const r of rows) {
+    await sql("INSERT INTO planned (day, kind, title, notes) VALUES ($1,$2,$3,$4)", [
+      addDays(r.day, offset), r.kind, r.title, r.notes,
+    ]);
+  }
+  revalidatePath("/", "layout");
+  return rows.length;
+}
+
+export async function deletePlannedMany(ids: number[]) {
+  const list = cleanIds(ids);
+  if (!list.length) return;
+  await sql(`DELETE FROM planned WHERE id IN (${list.map((_, i) => `$${i + 1}`).join(",")})`, list);
   revalidatePath("/", "layout");
 }
 

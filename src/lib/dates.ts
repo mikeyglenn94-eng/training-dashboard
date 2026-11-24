@@ -39,3 +39,18 @@ export function duration(seconds: number): string {
   const m = Math.round((seconds % 3600) / 60);
   return h ? `${h}h ${m}m` : `${m}m`;
 }
+
+/** Whole days from a to b (b - a). */
+export function diffDays(a: string, b: string): number {
+  return Math.round((parse(b).getTime() - parse(a).getTime()) / 86400000);
+}
+
+export function monthStart(day: string): string {
+  return day.slice(0, 8) + "01";
+}
+
+export function addMonths(day: string, n: number): string {
+  const d = parse(monthStart(day));
+  d.setUTCMonth(d.getUTCMonth() + n);
+  return fmt(d);
+}

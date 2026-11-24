@@ -1,0 +1,424 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState, useTransition } from "react";
+import { deletePlanned, deletePlannedMany, pastePlanned, savePlanned } from "@/app/actions";
+import { KINDS, kindInfo, type Kind } from "@/lib/sports";
+
+export type View = "day" | "week" | "month";
+export type CalPlanned = { id: number; day: string; kind: Kind; title: string; notes: string; done: boolean };
+export type CalActivity = { id: string; day: string; kind: Kind; name: string; detail: string };
+
+type Clip = { ids: number[]; label: string; first: string; multiDay: boolean };
+type Editing = { id?: number; day: string; kind: Kind; title: string; notes: string };
+
+const CLIP_KEY = "td_clipboard";
+
+function fmt(day: string, opts: Intl.DateTimeFormatOptions) {
+  const [y, m, d] = day.split("-").map(Number);
+  return new Intl.DateTimeFormat("en-GB", { ...opts, timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, d)));
+}
+
+export default function Calendar(props: {
+  view: View;
+  date: string;
+  days: string[];
+  month: string | null;
+  today: string;
+  prev: string;
+  next: string;
+  planned: CalPlanned[];
+  acts: CalActivity[];
+}) {
+  const { view, date, days, month, today, prev, next, planned, acts } = props;
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [clip, setClip] = useState<Clip | null>(null);
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const [toast, setToast] = useState("");
+  const [pending, start] = useTransition();
+
+  // The clipboard survives moving between weeks and months.
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(CLIP_KEY);
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      if (raw) setClip(JSON.parse(raw));
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(""), 2500);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const saveClip = (c: Clip | null) => {
+    setClip(c);
+    try {
+      if (c) localStorage.setItem(CLIP_KEY, JSON.stringify(c));
+      else localStorage.removeItem(CLIP_KEY);
+    } catch {}
+  };
+
+  const byDay = (d: string) => planned.filter((p) => p.day === d);
+  const toggle = (ids: number[]) =>
+    setSelected((s) => {
+      const n = new Set(s);
+      const allOn = ids.every((id) => n.has(id));
+      ids.forEach((id) => (allOn ? n.delete(id) : n.add(id)));
+      return n;
+    });
+
+  const stopSelecting = () => {
+    setSelecting(false);
+    setSelected(new Set());
+  };
+
+  const copy = () => {
+    const ids = [...selected];
+    if (!ids.length) return;
+    const chosen = planned.filter((p) => selected.has(p.id)).map((p) => p.day).sort();
+    saveClip({
+      ids,
+      label: `${ids.length} session${ids.length > 1 ? "s" : ""}`,
+      first: chosen[0],
+      multiDay: new Set(chosen).size > 1,
+    });
+    stopSelecting();
+    setToast("Copied. Tap Paste on any day.");
+  };
+
+  const removeSelected = () => {
+    const ids = [...selected];
+    if (!ids.length || !confirm(`Delete ${ids.length} session${ids.length > 1 ? "s" : ""}?`)) return;
+    start(async () => {
+      await deletePlannedMany(ids);
+      stopSelecting();
+      setToast("Deleted.");
+    });
+  };
+
+  const paste = (day: string, alignWeek = false) => {
+    if (!clip) return;
+    start(async () => {
+      const n = await pastePlanned(clip.ids, day, alignWeek);
+      setToast(
+        n
+          ? alignWeek
+            ? `Pasted ${n} session${n > 1 ? "s" : ""} into this week.`
+            : `Pasted ${n} session${n > 1 ? "s" : ""} starting ${fmt(day, { weekday: "short", day: "numeric", month: "short" })}.`
+          : "Nothing to paste. The copied sessions were deleted.",
+      );
+    });
+  };
+
+  const href = (v: View, d: string) => `/schedule?view=${v}&date=${d}`;
+  const shown = planned.filter((p) => days.includes(p.day) && (!month || p.day.startsWith(month)));
+
+  return (
+    <div className={selecting || clip ? "pb-16" : ""}>
+      {/* View switch and navigation */}
+      <div className="mb-4 flex items-center gap-2">
+        <div className="flex rounded-xl bg-zinc-900 p-1">
+          {(["day", "week", "month"] as View[]).map((v) => (
+            <Link
+              key={v}
+              href={href(v, date)}
+              className={`rounded-lg px-3 py-1.5 text-sm font-medium capitalize ${view === v ? "bg-zinc-700 text-white" : "text-zinc-400"}`}
+            >
+              {v}
+            </Link>
+          ))}
+        </div>
+        <div className="ml-auto flex items-center gap-1">
+          <Link href={href(view, prev)} className="btn-ghost h-9 w-9 p-0" aria-label="Previous">‹</Link>
+          <Link href={href(view, today)} className="btn-ghost h-9 px-2.5 text-sm">Today</Link>
+          <Link href={href(view, next)} className="btn-ghost h-9 w-9 p-0" aria-label="Next">›</Link>
+        </div>
+      </div>
+
+      {!selecting && (
+        <button onClick={() => setSelecting(true)} className="mb-3 text-sm font-medium text-lime-400">
+          Select sessions to copy
+        </button>
+      )}
+
+      {view === "week" && clip?.multiDay && !selecting && (
+        <button disabled={pending} onClick={() => paste(days[0], true)} className="btn-primary mb-3 w-full">
+          Paste week here (same weekdays)
+        </button>
+      )}
+
+      {view === "month" ? (
+        <MonthGrid
+          days={days}
+          month={month!}
+          today={today}
+          planned={planned}
+          selecting={selecting}
+          selected={selected}
+          pasting={!!clip && !selecting}
+          onDay={(d) => (selecting ? toggle(byDay(d).map((p) => p.id)) : clip ? paste(d) : null)}
+          dayHref={(d) => href("day", d)}
+        />
+      ) : (
+        <div className="space-y-2">
+          {days.map((d) => {
+            const items = byDay(d);
+            const extra = acts.filter((a) => a.day === d);
+            const allOn = items.length > 0 && items.every((p) => selected.has(p.id));
+            return (
+              <section key={d} className={`card py-3 ${d === today ? "border-lime-400/40" : ""}`}>
+                <div className="flex items-center justify-between gap-2">
+                  {view === "week" ? (
+                    <Link href={href("day", d)} className={`text-sm font-semibold ${d === today ? "text-lime-400" : "text-zinc-300"}`}>
+                      {fmt(d, { weekday: "long", day: "numeric", month: "short" })}
+                    </Link>
+                  ) : (
+                    <span className="label">Sessions</span>
+                  )}
+                  <div className="flex items-center gap-1">
+                    {selecting && items.length > 0 && (
+                      <button onClick={() => toggle(items.map((p) => p.id))} className="rounded-lg px-2 py-1 text-xs font-medium text-lime-400">
+                        {allOn ? "Unselect day" : "Select day"}
+                      </button>
+                    )}
+                    {!selecting && clip && (
+                      <button disabled={pending} onClick={() => paste(d)} className="rounded-lg bg-lime-400/15 px-2.5 py-1 text-xs font-semibold text-lime-400">
+                        Paste
+                      </button>
+                    )}
+                    {!selecting && (
+                      <button
+                        onClick={() => setEditing({ day: d, kind: "run", title: "", notes: "" })}
+                        className="h-7 w-7 rounded-lg text-lg leading-none text-zinc-400 active:bg-white/5"
+                        aria-label="Add session"
+                      >
+                        +
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {items.length === 0 && extra.length === 0 && <p className="mt-1 text-sm text-zinc-500">Rest</p>}
+                <ul className="mt-1 space-y-1.5">
+                  {items.map((p) => (
+                    <SessionCard
+                      key={p.id}
+                      p={p}
+                      past={d < today}
+                      full={view === "day"}
+                      selecting={selecting}
+                      selected={selected.has(p.id)}
+                      onTap={() =>
+                        selecting
+                          ? toggle([p.id])
+                          : setEditing({ id: p.id, day: p.day, kind: p.kind, title: p.title, notes: p.notes })
+                      }
+                    />
+                  ))}
+                  {extra.map((a) => (
+                    <li key={a.id} className="flex items-center gap-3 px-1 pt-1 text-sm text-zinc-400">
+                      <span className={`h-2 w-2 shrink-0 rounded-full ${kindInfo(a.kind).dot}`} />
+                      <span className="truncate">{a.name}{a.detail ? ` · ${a.detail}` : ""}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Bottom bar for selecting or pasting */}
+      {(selecting || clip) && (
+        <div className="fixed inset-x-0 z-30 px-3" style={{ bottom: "calc(68px + env(safe-area-inset-bottom))" }}>
+          <div className="mx-auto flex max-w-lg items-center gap-2 rounded-2xl border border-white/10 bg-zinc-800/95 p-2 shadow-xl backdrop-blur">
+            {selecting ? (
+              <>
+                <span className="pl-2 text-sm text-zinc-300">{selected.size} selected</span>
+                <button onClick={() => setSelected(new Set(shown.map((p) => p.id)))} className="rounded-lg px-2 py-2 text-xs text-zinc-300">
+                  All
+                </button>
+                <div className="ml-auto flex gap-1.5">
+                  <button onClick={removeSelected} disabled={!selected.size || pending} className="rounded-xl px-3 py-2 text-sm text-rose-400 disabled:opacity-40">
+                    Delete
+                  </button>
+                  <button onClick={copy} disabled={!selected.size} className="rounded-xl bg-lime-400 px-4 py-2 text-sm font-semibold text-zinc-950 disabled:opacity-40">
+                    Copy
+                  </button>
+                  <button onClick={stopSelecting} className="rounded-xl px-3 py-2 text-sm text-zinc-300">Done</button>
+                </div>
+              </>
+            ) : (
+              <>
+                <span className="pl-2 text-sm text-zinc-300">
+                  {pending ? (
+                    "Pasting…"
+                  ) : (
+                    <>
+                      <b className="text-white">{clip!.label}</b> copied
+                      {clip!.multiDay && clip!.first ? ` from ${fmt(clip!.first, { weekday: "short", day: "numeric", month: "short" })} on` : ""}.
+                      {" "}Paste puts the first day on the day you tap.
+                    </>
+                  )}
+                </span>
+                <button onClick={() => saveClip(null)} className="ml-auto rounded-xl px-3 py-2 text-sm text-zinc-300">Clear</button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {toast && (
+        <div className="fixed inset-x-0 top-4 z-50 flex justify-center px-4">
+          <div className="rounded-xl bg-zinc-100 px-4 py-2 text-sm font-medium text-zinc-900 shadow-lg">{toast}</div>
+        </div>
+      )}
+
+      {editing && <Editor e={editing} onClose={() => setEditing(null)} />}
+    </div>
+  );
+}
+
+function SessionCard(props: { p: CalPlanned; past: boolean; full: boolean; selecting: boolean; selected: boolean; onTap: () => void }) {
+  const { p, past, full, selecting, selected, onTap } = props;
+  const k = kindInfo(p.kind);
+  const lines = p.notes.split("\n").map((l) => l.trim()).filter(Boolean);
+  const showLines = full ? lines : lines.slice(0, 3);
+  return (
+    <li>
+      <button
+        onClick={onTap}
+        className={`flex w-full items-start gap-3 rounded-xl px-2 py-2 text-left transition ${selected ? "bg-lime-400/15 ring-1 ring-lime-400/60" : "active:bg-white/5"}`}
+      >
+        {selecting ? (
+          <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-[11px] ${selected ? "border-lime-400 bg-lime-400 text-zinc-950" : "border-zinc-500"}`}>
+            {selected ? "✓" : ""}
+          </span>
+        ) : (
+          <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[10px] ${p.done ? "border-lime-400 bg-lime-400 text-zinc-950" : past ? "border-rose-500/60" : "border-zinc-600"}`}>
+            {p.done ? "✓" : ""}
+          </span>
+        )}
+        <span className="min-w-0 flex-1">
+          <span className={`block text-[11px] font-semibold uppercase tracking-wide ${k.color}`}>{k.label}</span>
+          <span className="block font-medium leading-snug">{p.title}</span>
+          {showLines.map((l, i) => (
+            <span key={i} className="block truncate text-sm text-zinc-400">{l}</span>
+          ))}
+          {!full && lines.length > 3 && <span className="block text-xs text-zinc-500">+{lines.length - 3} more</span>}
+        </span>
+      </button>
+    </li>
+  );
+}
+
+function MonthGrid(props: {
+  days: string[];
+  month: string;
+  today: string;
+  planned: CalPlanned[];
+  selecting: boolean;
+  selected: Set<number>;
+  pasting: boolean;
+  onDay: (d: string) => void;
+  dayHref: (d: string) => string;
+}) {
+  const { days, month, today, planned, selecting, selected, pasting, onDay, dayHref } = props;
+  return (
+    <div>
+      <div className="mb-1 grid grid-cols-7 text-center text-[11px] font-medium text-zinc-500">
+        {["M", "T", "W", "T", "F", "S", "S"].map((d, i) => <span key={i}>{d}</span>)}
+      </div>
+      <div className="grid grid-cols-7 gap-1">
+        {days.map((d) => {
+          const items = planned.filter((p) => p.day === d);
+          const inMonth = d.startsWith(month);
+          const anySel = items.some((p) => selected.has(p.id));
+          const body = (
+            <>
+              <span className={`text-xs font-semibold ${d === today ? "text-lime-400" : inMonth ? "text-zinc-300" : "text-zinc-600"}`}>
+                {Number(d.slice(8))}
+              </span>
+              <span className="mt-1 flex flex-col gap-0.5">
+                {items.slice(0, 3).map((p) => (
+                  <span
+                    key={p.id}
+                    className={`truncate rounded px-1 py-px text-[9px] font-medium leading-tight ${selected.has(p.id) ? "bg-lime-400 text-zinc-950" : "bg-white/5 " + kindInfo(p.kind).color}`}
+                  >
+                    {p.title}
+                  </span>
+                ))}
+                {items.length > 3 && <span className="text-[9px] text-zinc-500">+{items.length - 3}</span>}
+              </span>
+            </>
+          );
+          const cls = `flex min-h-[78px] flex-col rounded-lg border p-1 text-left ${anySel ? "border-lime-400/70" : d === today ? "border-lime-400/40" : "border-white/5"} ${inMonth ? "bg-zinc-900/70" : "bg-zinc-900/30"}`;
+          return selecting || pasting ? (
+            <button key={d} onClick={() => onDay(d)} className={`${cls} ${pasting ? "border-dashed border-lime-400/40" : ""}`}>
+              {body}
+            </button>
+          ) : (
+            <Link key={d} href={dayHref(d)} className={cls}>
+              {body}
+            </Link>
+          );
+        })}
+      </div>
+      <p className="mt-2 text-center text-xs text-zinc-500">
+        {selecting ? "Tap days to select all their sessions." : pasting ? "Tap a day to paste there." : "Tap a day to open it."}
+      </p>
+    </div>
+  );
+}
+
+function Editor({ e, onClose }: { e: Editing; onClose: () => void }) {
+  const [pending, start] = useTransition();
+  return (
+    <div className="fixed inset-0 z-40 flex items-end bg-black/60" onClick={onClose}>
+      <form
+        onClick={(ev) => ev.stopPropagation()}
+        action={(fd) => start(async () => { await savePlanned(fd); onClose(); })}
+        className="mx-auto w-full max-w-lg space-y-3 rounded-t-3xl border-t border-white/10 bg-zinc-900 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]"
+      >
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-semibold">{e.id ? "Edit session" : "New session"}</h2>
+          <button type="button" onClick={onClose} className="px-2 text-2xl text-zinc-500" aria-label="Close">×</button>
+        </div>
+        {e.id && <input type="hidden" name="id" value={e.id} />}
+        <div className="grid grid-cols-2 gap-3">
+          <input type="date" name="day" defaultValue={e.day} className="input" required />
+          <select name="kind" defaultValue={e.kind} className="input">
+            {KINDS.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
+          </select>
+        </div>
+        <input name="title" defaultValue={e.title} placeholder="Title, e.g. Norwegian 4x4" className="input" maxLength={200} />
+        <textarea
+          name="notes"
+          defaultValue={e.notes}
+          rows={6}
+          placeholder={"Details, one per line\ne.g. 10 min warm up\n4 x 4 min threshold, 3 min easy"}
+          className="input"
+          maxLength={4000}
+        />
+        <button disabled={pending} className="btn-primary w-full disabled:opacity-60">{pending ? "Saving…" : "Save"}</button>
+        {e.id && (
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => {
+              if (!confirm("Delete this session?")) return;
+              const fd = new FormData();
+              fd.set("id", String(e.id));
+              start(async () => { await deletePlanned(fd); onClose(); });
+            }}
+            className="w-full py-2 text-sm text-rose-400"
+          >
+            Delete session
+          </button>
+        )}
+      </form>
+    </div>
+  );
+}
