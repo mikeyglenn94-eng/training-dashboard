@@ -20,6 +20,7 @@ export default async function Home() {
 
   const week = acts.filter((a) => a.day >= monday);
   const cardio = week.filter((a) => a.source === "strava" && a.kind !== "strength");
+  const runs = cardio.filter((a) => a.kind === "run");
   const lifts = week.filter((a) => a.kind === "strength");
   const todays = planned.filter((p) => p.day === day);
   const doneCount = planned.filter((p) => isDone(p, week)).length;
@@ -27,10 +28,10 @@ export default async function Home() {
   const weeks = Array.from({ length: 8 }, (_, i) => {
     const start = addDays(chartStart, i * 7);
     const end = addDays(start, 6);
-    const inWeek = acts.filter((a) => a.day >= start && a.day <= end && a.source === "strava" && a.kind !== "strength");
-    return { start, seconds: inWeek.reduce((t, a) => t + a.moving_s, 0) };
+    const inWeek = acts.filter((a) => a.day >= start && a.day <= end && a.source === "strava" && a.kind === "run");
+    return { start, meters: inWeek.reduce((t, a) => t + a.distance_m, 0) };
   });
-  const maxSec = Math.max(...weeks.map((w) => w.seconds), 1);
+  const maxM = Math.max(...weeks.map((w) => w.meters), 1);
 
   const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hour12: false, timeZone: TZ }).format(new Date()));
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
@@ -82,27 +83,40 @@ export default async function Home() {
       </section>
 
       <section className="mb-4 grid grid-cols-2 gap-3">
-        <Stat label="Cardio" value={`${km(cardio.reduce((t, a) => t + a.distance_m, 0))} km`} sub={duration(cardio.reduce((t, a) => t + a.moving_s, 0))} />
+        <div className="card col-span-2 flex items-end justify-between">
+          <div>
+            <p className="label">Running this week</p>
+            <p className="mt-1 text-4xl font-bold tabular-nums">
+              {km(runs.reduce((t, a) => t + a.distance_m, 0))}<span className="ml-1 text-xl font-semibold text-zinc-400">km</span>
+            </p>
+          </div>
+          <p className="pb-1 text-right text-sm text-zinc-400">
+            {runs.length} {runs.length === 1 ? "run" : "runs"}
+            <br />
+            {duration(runs.reduce((t, a) => t + a.moving_s, 0))}
+          </p>
+        </div>
+        <Stat label="Cardio time" value={duration(cardio.reduce((t, a) => t + a.moving_s, 0))} sub="all cardio" />
         <Stat label="Lifts" value={String(lifts.length)} sub={lifts.length === 1 ? "session" : "sessions"} />
         <Stat label="Plan" value={planned.length ? `${doneCount}/${planned.length}` : "None"} sub="done this week" />
         <Stat label="Active days" value={String(new Set(week.map((a) => a.day)).size)} sub="of 7" />
       </section>
 
       <section className="card mb-4">
-        <h2 className="label mb-4">Cardio time, last 8 weeks</h2>
+        <h2 className="label mb-4">Km run, last 8 weeks</h2>
         <div className="flex h-32 items-end gap-2">
           {weeks.map((w, i) => (
             <div key={w.start} className="flex h-full flex-1 flex-col items-center justify-end gap-1.5">
-              <span className="text-[10px] text-zinc-500">{w.seconds ? Math.round(w.seconds / 3600 * 10) / 10 : ""}</span>
+              <span className="text-[10px] text-zinc-500">{w.meters ? Math.round(w.meters / 1000) : ""}</span>
               <div
                 className={`w-full rounded-md ${i === 7 ? "bg-lime-400" : "bg-zinc-700"}`}
-                style={{ height: `${Math.max((w.seconds / maxSec) * 100, 3)}%` }}
+                style={{ height: `${Math.max((w.meters / maxM) * 100, 3)}%` }}
               />
               <span className="text-[10px] text-zinc-500">{label(w.start, { day: "numeric", month: "numeric" })}</span>
             </div>
           ))}
         </div>
-        <p className="mt-2 text-right text-[10px] text-zinc-500">hours per week</p>
+        <p className="mt-2 text-right text-[10px] text-zinc-500">km per week</p>
       </section>
 
       <section className="card">
