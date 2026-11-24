@@ -7,13 +7,14 @@ import type { Exercise, SetEntry } from "@/lib/data";
 import type { PlannedExercise } from "@/lib/plan";
 
 type Row = { weight: string; reps: string };
-type Draft = { name: string; target: string; repsHint: string; weightHint: string; sets: Row[] };
+type Draft = { name: string; target: string; repsHint: string; weightHint: string; repsList?: string[]; sets: Row[] };
 
 const fromLogged = (e: Exercise, plan?: PlannedExercise): Draft => ({
   name: e.name,
   target: plan?.target ?? "",
   repsHint: plan?.repsHint ?? "",
   weightHint: plan?.weightHint ?? "",
+  repsList: plan?.repsList,
   sets: e.sets.map((s) => ({ weight: s.weight?.toString() ?? "", reps: s.reps?.toString() ?? "" })),
 });
 
@@ -22,6 +23,7 @@ const fromPlan = (p: PlannedExercise): Draft => ({
   target: p.target,
   repsHint: p.repsHint,
   weightHint: p.weightHint,
+  repsList: p.repsList,
   sets: Array.from({ length: p.sets }, () => ({ weight: "", reps: "" })),
 });
 
@@ -151,7 +153,7 @@ export default function StrengthForm({
                     inputMode="numeric"
                     value={s.reps}
                     onChange={(e) => setRow(i, k, { reps: e.target.value })}
-                    placeholder={ex.repsHint || "reps"}
+                    placeholder={ex.repsList?.[k] || ex.repsHint || "reps"}
                     className="input py-2.5 text-center tabular-nums"
                   />
                   <button

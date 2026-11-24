@@ -1,4 +1,12 @@
-export type PlannedExercise = { name: string; target: string; sets: number; repsHint: string; weightHint: string };
+export type PlannedExercise = {
+  name: string;
+  target: string;
+  sets: number;
+  repsHint: string;
+  weightHint: string;
+  /** Different reps per set, e.g. "10/8/6/4". */
+  repsList?: string[];
+};
 
 /**
  * Turn a session's details (one line per exercise) into exercises to log.
@@ -10,6 +18,21 @@ export function parsePlan(notes: string): PlannedExercise[] {
   for (const raw of notes.split("\n")) {
     const line = raw.replace(/^[-•*\d.)\s]+(?=[A-Za-z])/, "").trim();
     if (!line) continue;
+    // Pyramid sets, e.g. "Bench press 10/8/6/4"
+    const pyr = line.match(/^(.*?)[\s:,-]+(\d{1,3}(?:\s*\/\s*\d{1,3}){1,11})\b(.*)$/);
+    if (pyr) {
+      const repsList = pyr[2].split("/").map((x) => x.trim());
+      const rest = pyr[3].trim();
+      out.push({
+        name: pyr[1].charAt(0).toUpperCase() + pyr[1].slice(1),
+        target: `${repsList.join("/")}${rest ? " " + rest : ""}`,
+        sets: repsList.length,
+        repsHint: "",
+        weightHint: "",
+        repsList,
+      });
+      continue;
+    }
     const m = line.match(/^(.*?)[\s:,-]+(\d{1,2})\s*[x×]\s*(\d{1,3}(?:\s*[-–]\s*\d{1,3})?)\b(.*)$/i);
     const body = m ? m[1] : line;
     const sets = m ? Math.min(Number(m[2]), 12) : 3;
