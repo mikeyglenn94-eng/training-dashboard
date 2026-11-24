@@ -41,8 +41,10 @@ export default async function Schedule({ searchParams }: PageProps<"/schedule">)
     next = nextMonth;
   }
 
-  const from = days[0];
-  const to = days[days.length - 1];
+  // Day view also needs the rest of its week for the week strip.
+  const week = Array.from({ length: 7 }, (_, i) => addDays(weekStart(date), i));
+  const from = days[0] < week[0] ? days[0] : week[0];
+  const to = days[days.length - 1] > week[6] ? days[days.length - 1] : week[6];
   const [planned, acts] = await Promise.all([plannedBetween(from, to), activitiesBetween(from, to)]);
 
   const calPlanned: CalPlanned[] = planned.map((p) => ({ ...p, done: isDone(p, acts) }));
@@ -62,6 +64,7 @@ export default async function Schedule({ searchParams }: PageProps<"/schedule">)
         view={view}
         date={date}
         days={days}
+        week={week}
         month={view === "month" ? monthStart(date).slice(0, 7) : null}
         today={now}
         prev={prev}

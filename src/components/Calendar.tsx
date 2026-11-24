@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { deletePlanned, deletePlannedMany, pastePlanned, savePlanned } from "@/app/actions";
+import { deletePlanned, deletePlannedMany, movePlanned, pastePlanned, savePlanned } from "@/app/actions";
 import { KINDS, kindInfo, type Kind } from "@/lib/sports";
 
 export type View = "day" | "week" | "month";
@@ -12,6 +12,13 @@ export type CalActivity = { id: string; day: string; kind: Kind; name: string; d
 
 type Clip = { ids: number[]; label: string; first: string; multiDay: boolean };
 type Editing = { id?: number; day: string; kind: Kind; title: string; notes: string };
+type Drag = { id: number; title: string; kind: Kind; from: string; x: number; y: number };
+export type Press = (p: CalPlanned, e: React.TouchEvent | React.MouseEvent) => void;
+
+function dayAt(x: number, y: number): string | null {
+  const el = document.elementFromPoint(x, y)?.closest("[data-day]") as HTMLElement | null;
+  return el?.dataset.day ?? null;
+}
 
 const CLIP_KEY = "td_clipboard";
 const FILTER_KEY = "td_filter";
@@ -31,6 +38,7 @@ export default function Calendar(props: {
   view: View;
   date: string;
   days: string[];
+  week: string[];
   month: string | null;
   today: string;
   prev: string;
@@ -38,10 +46,14 @@ export default function Calendar(props: {
   planned: CalPlanned[];
   acts: CalActivity[];
 }) {
-  const { view, date, days, month, today, prev, next } = props;
+  const { view, date, days, week, month, today, prev, next } = props;
   const [filter, setFilter] = useState<Filter>("all");
   const match = (k: Kind) => filter === "all" || (filter === "run" ? k === "run" : k === "strength");
-  const planned = props.planned.filter((p) => match(p.kind));
+  // Sessions just dragged to a new day show there straight away.
+  const [moved, setMoved] = useState<Record<number, string>>({});
+  const planned = props.planned
+    .map((p) => (moved[p.id] ? { ...p, day: moved[p.id] } : p))
+    .filter((p) => match(p.kind));
   const acts = props.acts.filter((a) => match(a.kind));
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<number>>(new Set());
@@ -50,6 +62,93 @@ export default function Calendar(props: {
   const [toast, setToast] = useState("");
   const [pending, start] = useTransition();
   const router = useRouter();
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const suppressClick = useRef(false);
+
+  /**
+   * Drag and drop. On a phone: press and hold a session, then drag it onto a day.
+   * With a mouse: click and drag. Days are any element with data-day.
+   */
+  const press: Press = (p, e) => {
+    if (selecting || e.defaultPrevented) return;
+    const touch = "touches" in e;
+    const pt = touch ? e.touches[0] : e;
+    if (!touch && (e as React.MouseEvent).button !== 0) return;
+    const sx = pt.clientX;
+    const sy = pt.clientY;
+    let active = false;
+    let cur: Drag | null = null;
+    let timer: number | undefined;
+    let scroller: number | undefined;
+
+    const begin = (x: number, y: number) => {
+      active = true;
+      cur = { id: p.id, title: p.title, kind: p.kind, from: p.day, x, y };
+      setDrag(cur);
+      setOver(p.day);
+      navigator.vibrate?.(15);
+    };
+    const move = (x: number, y: number, ev: Event) => {
+      if (!active) {
+        if (Math.hypot(x - sx, y - sy) > 8) {
+          if (touch) cleanup();
+          else begin(x, y);
+        }
+        return;
+      }
+      ev.preventDefault();
+      cur = { ...cur!, x, y };
+      setDrag(cur);
+      setOver(dayAt(x, y));
+      clearInterval(scroller);
+      const edge = y < 90 ? -14 : y > window.innerHeight - 150 ? 14 : 0;
+      if (edge) scroller = window.setInterval(() => window.scrollBy(0, edge), 16);
+    };
+    const tm = (ev: TouchEvent) => move(ev.touches[0].clientX, ev.touches[0].clientY, ev);
+    const mm = (ev: MouseEvent) => move(ev.clientX, ev.clientY, ev);
+    const end = () => {
+      const wasActive = active;
+      const d = cur;
+      cleanup();
+      if (!wasActive || !d) return;
+      suppressClick.current = true;
+      setTimeout(() => (suppressClick.current = false), 400);
+      const target = dayAt(d.x, d.y);
+      if (target && target !== d.from) {
+        setMoved((m) => ({ ...m, [d.id]: target }));
+        start(async () => {
+          await movePlanned(d.id, target);
+          setToast(`Moved ${d.title} to ${fmt(target, { weekday: "short", day: "numeric", month: "short" })}.`);
+        });
+      }
+    };
+    function cleanup() {
+      clearTimeout(timer);
+      clearInterval(scroller);
+      document.removeEventListener("touchmove", tm);
+      document.removeEventListener("touchend", end);
+      document.removeEventListener("touchcancel", end);
+      document.removeEventListener("mousemove", mm);
+      document.removeEventListener("mouseup", end);
+      active = false;
+      setDrag(null);
+      setOver(null);
+    }
+    if (touch) {
+      timer = window.setTimeout(() => begin(sx, sy), 320);
+      document.addEventListener("touchmove", tm, { passive: false });
+      document.addEventListener("touchend", end);
+      document.addEventListener("touchcancel", end);
+    } else {
+      document.addEventListener("mousemove", mm);
+      document.addEventListener("mouseup", end);
+    }
+  };
+  const tapGuard = (fn: () => void) => () => {
+    if (suppressClick.current) return;
+    fn();
+  };
 
   // The clipboard survives moving between weeks and months.
   useEffect(() => {
@@ -180,6 +279,29 @@ export default function Calendar(props: {
         </button>
       )}
 
+      {view === "day" && (
+        <div className="mb-3 grid grid-cols-7 gap-1">
+          {week.map((d) => {
+            const n = props.planned.filter((p) => (moved[p.id] ?? p.day) === d && match(p.kind)).length;
+            return (
+              <Link
+                key={d}
+                href={href("day", d)}
+                data-day={d}
+                onClick={(e) => { if (suppressClick.current) e.preventDefault(); }}
+                className={`flex flex-col items-center rounded-xl border py-2 ${over === d ? "border-lime-400 bg-lime-400/15" : d === date ? "border-lime-400/60 bg-zinc-800" : "border-white/5 bg-zinc-900/70"}`}
+              >
+                <span className="text-[10px] font-medium uppercase text-zinc-500">{fmt(d, { weekday: "short" }).slice(0, 2)}</span>
+                <span className={`text-base font-semibold ${d === today ? "text-lime-400" : "text-zinc-200"}`}>{Number(d.slice(8))}</span>
+                <span className="mt-0.5 flex h-1.5 gap-0.5">
+                  {Array.from({ length: Math.min(n, 3) }, (_, i) => <span key={i} className="h-1.5 w-1.5 rounded-full bg-zinc-400" />)}
+                </span>
+              </Link>
+            );
+          })}
+        </div>
+      )}
+
       {view === "month" ? (
         <MonthGrid
           days={days}
@@ -191,6 +313,9 @@ export default function Calendar(props: {
           pasting={!!clip && !selecting}
           onDay={(d) => (selecting ? toggle(byDay(d).map((p) => p.id)) : clip ? paste(d) : null)}
           dayHref={(d) => href("day", d)}
+          press={press}
+          over={over}
+          suppress={suppressClick}
         />
       ) : (
         <div className="space-y-2">
@@ -199,7 +324,7 @@ export default function Calendar(props: {
             const extra = acts.filter((a) => a.day === d);
             const allOn = items.length > 0 && items.every((p) => selected.has(p.id));
             return (
-              <section key={d} className={`card py-3 ${d === today ? "border-lime-400/40" : ""}`}>
+              <section key={d} data-day={d} className={`card py-3 transition ${over === d && drag ? "border-lime-400 bg-lime-400/10" : d === today ? "border-lime-400/40" : ""}`}>
                 <div className="flex items-center justify-between gap-2">
                   {view === "week" ? (
                     <Link href={href("day", d)} className={`text-sm font-semibold ${d === today ? "text-lime-400" : "text-zinc-300"}`}>
@@ -240,13 +365,15 @@ export default function Calendar(props: {
                       full={view === "day"}
                       selecting={selecting}
                       selected={selected.has(p.id)}
-                      onTap={() =>
+                      dragging={drag?.id === p.id}
+                      onPress={(e) => press(p, e)}
+                      onTap={tapGuard(() =>
                         selecting
                           ? toggle([p.id])
                           : p.kind === "strength"
                             ? router.push(`/session/${p.id}`)
-                            : setEditing({ id: p.id, day: p.day, kind: p.kind, title: p.title, notes: p.notes })
-                      }
+                            : setEditing({ id: p.id, day: p.day, kind: p.kind, title: p.title, notes: p.notes }),
+                      )}
                     />
                   ))}
                   {extra.map((a) => (
@@ -302,6 +429,23 @@ export default function Calendar(props: {
         </div>
       )}
 
+      {!selecting && !clip && planned.length > 0 && (
+        <p className="mt-3 text-center text-xs text-zinc-500">Press and hold a session to drag it to another day.</p>
+      )}
+
+      {drag && (
+        <div
+          className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-1/2 rounded-xl border border-lime-400 bg-zinc-800 px-3 py-2 text-sm font-semibold shadow-2xl"
+          style={{ left: drag.x, top: drag.y - 28 }}
+        >
+          <span className={`mr-1.5 text-[10px] uppercase ${kindInfo(drag.kind).color}`}>{kindInfo(drag.kind).label}</span>
+          {drag.title}
+          {over && over !== drag.from && (
+            <span className="block text-xs font-normal text-lime-400">to {fmt(over, { weekday: "short", day: "numeric" })}</span>
+          )}
+        </div>
+      )}
+
       {toast && (
         <div className="fixed inset-x-0 top-4 z-50 flex justify-center px-4">
           <div className="rounded-xl bg-zinc-100 px-4 py-2 text-sm font-medium text-zinc-900 shadow-lg">{toast}</div>
@@ -313,8 +457,17 @@ export default function Calendar(props: {
   );
 }
 
-function SessionCard(props: { p: CalPlanned; past: boolean; full: boolean; selecting: boolean; selected: boolean; onTap: () => void }) {
-  const { p, past, full, selecting, selected, onTap } = props;
+function SessionCard(props: {
+  p: CalPlanned;
+  past: boolean;
+  full: boolean;
+  selecting: boolean;
+  selected: boolean;
+  dragging: boolean;
+  onPress: (e: React.TouchEvent | React.MouseEvent) => void;
+  onTap: () => void;
+}) {
+  const { p, past, full, selecting, selected, dragging, onPress, onTap } = props;
   const k = kindInfo(p.kind);
   const lines = p.notes.split("\n").map((l) => l.trim()).filter(Boolean);
   const showLines = full ? lines : lines.slice(0, 3);
@@ -322,7 +475,11 @@ function SessionCard(props: { p: CalPlanned; past: boolean; full: boolean; selec
     <li>
       <button
         onClick={onTap}
-        className={`flex w-full items-start gap-3 rounded-xl px-2 py-2 text-left transition ${selected ? "bg-lime-400/15 ring-1 ring-lime-400/60" : "active:bg-white/5"}`}
+        onTouchStart={onPress}
+        onMouseDown={onPress}
+        onContextMenu={(e) => e.preventDefault()}
+        style={{ WebkitTouchCallout: "none" }}
+        className={`flex w-full select-none items-start gap-3 rounded-xl px-2 py-2 text-left transition ${dragging ? "opacity-30" : ""} ${selected ? "bg-lime-400/15 ring-1 ring-lime-400/60" : "active:bg-white/5"}`}
       >
         {selecting ? (
           <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-[11px] ${selected ? "border-lime-400 bg-lime-400 text-zinc-950" : "border-zinc-500"}`}>
@@ -356,8 +513,11 @@ function MonthGrid(props: {
   pasting: boolean;
   onDay: (d: string) => void;
   dayHref: (d: string) => string;
+  press: Press;
+  over: string | null;
+  suppress: React.RefObject<boolean>;
 }) {
-  const { days, month, today, planned, selecting, selected, pasting, onDay, dayHref } = props;
+  const { days, month, today, planned, selecting, selected, pasting, onDay, dayHref, press, over, suppress } = props;
   return (
     <div>
       <div className="mb-1 grid grid-cols-7 text-center text-[11px] font-medium text-zinc-500">
@@ -377,7 +537,11 @@ function MonthGrid(props: {
                 {items.slice(0, 3).map((p) => (
                   <span
                     key={p.id}
-                    className={`truncate rounded px-1 py-px text-[9px] font-medium leading-tight ${selected.has(p.id) ? "bg-lime-400 text-zinc-950" : "bg-white/5 " + kindInfo(p.kind).color}`}
+                    onTouchStart={(e) => press(p, e)}
+                    onMouseDown={(e) => { if (!selecting && !pasting) { e.preventDefault(); press(p, e); } }}
+                    onContextMenu={(e) => e.preventDefault()}
+                    style={{ WebkitTouchCallout: "none" }}
+                    className={`select-none truncate rounded px-1 py-0.5 text-[9px] font-medium leading-tight ${selected.has(p.id) ? "bg-lime-400 text-zinc-950" : "bg-white/5 " + kindInfo(p.kind).color}`}
                   >
                     {p.title}
                   </span>
@@ -386,13 +550,13 @@ function MonthGrid(props: {
               </span>
             </>
           );
-          const cls = `flex min-h-[78px] flex-col rounded-lg border p-1 text-left ${anySel ? "border-lime-400/70" : d === today ? "border-lime-400/40" : "border-white/5"} ${inMonth ? "bg-zinc-900/70" : "bg-zinc-900/30"}`;
+          const cls = `flex min-h-[78px] flex-col rounded-lg border p-1 text-left ${over === d ? "border-lime-400 bg-lime-400/15" : anySel ? "border-lime-400/70" : d === today ? "border-lime-400/40" : "border-white/5"} ${inMonth ? "bg-zinc-900/70" : "bg-zinc-900/30"}`;
           return selecting || pasting ? (
-            <button key={d} onClick={() => onDay(d)} className={`${cls} ${pasting ? "border-dashed border-lime-400/40" : ""}`}>
+            <button key={d} data-day={d} onClick={() => onDay(d)} className={`${cls} ${pasting ? "border-dashed border-lime-400/40" : ""}`}>
               {body}
             </button>
           ) : (
-            <Link key={d} href={dayHref(d)} className={cls}>
+            <Link key={d} data-day={d} href={dayHref(d)} onClick={(e) => { if (suppress.current) e.preventDefault(); }} className={cls}>
               {body}
             </Link>
           );

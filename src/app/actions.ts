@@ -83,6 +83,14 @@ export async function pastePlanned(ids: number[], target: string, alignWeek = fa
   return rows.length;
 }
 
+/** Move one planned session to another day, taking any logged sets with it. */
+export async function movePlanned(id: number, day: string) {
+  if (!Number.isInteger(id) || !isDay(day)) return;
+  await sql("UPDATE planned SET day = $1 WHERE id = $2", [day, id]);
+  await sql("UPDATE strength_sessions SET day = $1 WHERE planned_id = $2", [day, id]);
+  revalidatePath("/", "layout");
+}
+
 export async function deletePlannedMany(ids: number[]) {
   const list = cleanIds(ids);
   if (!list.length) return;
