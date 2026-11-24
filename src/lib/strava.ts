@@ -1,0 +1,118 @@
+import { getSetting, setSetting, sql } from "./db";
+import { addDays, today } from "./dates";
+
+const API = "https://www.strava.com/api/v3";
+
+export function stravaConfigured() {
+  return Boolean(process.env.STRAVA_CLIENT_ID && process.env.STRAVA_CLIENT_SECRET);
+}
+
+export async function stravaConnected() {
+  return Boolean(await getSetting("strava_refresh_token"));
+}
+
+type TokenResponse = { access_token: string; refresh_token: string; expires_at: number };
+
+async function tokenRequest(body: Record<string, string>): Promise<TokenResponse> {
+  const res = await fetch("https://www.strava.com/oauth/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: process.env.STRAVA_CLIENT_ID!,
+      client_secret: process.env.STRAVA_CLIENT_SECRET!,
+      ...body,
+    }),
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`Strava token error ${res.status}: ${await res.text()}`);
+  return res.json();
+}
+
+async function saveTokens(t: TokenResponse) {
+  await setSetting("strava_access_token", t.access_token);
+  await setSetting("strava_refresh_token", t.refresh_token);
+  await setSetting("strava_expires_at", String(t.expires_at));
+}
+
+export async function exchangeCode(code: string) {
+  await saveTokens(await tokenRequest({ code, grant_type: "authorization_code" }));
+}
+
+async function accessToken(): Promise<string> {
+  const expires = Number((await getSetting("strava_expires_at")) ?? 0);
+  const current = await getSetting("strava_access_token");
+  if (current && expires > Date.now() / 1000 + 120) return current;
+  const refresh = await getSetting("strava_refresh_token");
+  if (!refresh) throw new Error("Strava is not connected");
+  const t = await tokenRequest({ refresh_token: refresh, grant_type: "refresh_token" });
+  await saveTokens(t);
+  return t.access_token;
+}
+
+type StravaActivity = {
+  id: number;
+  name: string;
+  sport_type?: string;
+  type: string;
+  start_date: string;
+  start_date_local: string;
+  distance: number;
+  moving_time: number;
+  total_elevation_gain: number;
+  average_heartrate?: number;
+};
+
+/** Pull new activities from Strava. Returns how many were saved. */
+export async function syncStrava(): Promise<number> {
+  const token = await accessToken();
+  const latest = await sql("SELECT MAX(start_epoch) AS e FROM activities");
+  const fallback = Math.floor(new Date(addDays(today(), -180)).getTime() / 1000);
+  // Re-check the last 2 days so edits and late uploads are picked up.
+  const after = latest[0]?.e ? Number(latest[0].e) - 2 * 86400 : fallback;
+
+  let saved = 0;
+  for (let page = 1; page <= 10; page++) {
+    const res = await fetch(`${API}/athlete/activities?after=${after}&per_page=100&page=${page}`, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+    if (!res.ok) throw new Error(`Strava error ${res.status}: ${await res.text()}`);
+    const list = (await res.json()) as StravaActivity[];
+    for (const a of list) {
+      await sql(
+        `INSERT INTO activities (id, sport, name, day, start_epoch, distance_m, moving_s, elevation_m, avg_hr)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+         ON CONFLICT (id) DO UPDATE SET sport=EXCLUDED.sport, name=EXCLUDED.name, day=EXCLUDED.day,
+           start_epoch=EXCLUDED.start_epoch, distance_m=EXCLUDED.distance_m, moving_s=EXCLUDED.moving_s,
+           elevation_m=EXCLUDED.elevation_m, avg_hr=EXCLUDED.avg_hr`,
+        [
+          a.id,
+          a.sport_type || a.type,
+          a.name,
+          a.start_date_local.slice(0, 10),
+          Math.floor(new Date(a.start_date).getTime() / 1000),
+          a.distance || 0,
+          Math.round(a.moving_time || 0),
+          a.total_elevation_gain || 0,
+          a.average_heartrate ?? null,
+        ],
+      );
+      saved++;
+    }
+    if (list.length < 100) break;
+  }
+  await setSetting("strava_last_sync", String(Date.now()));
+  return saved;
+}
+
+/** Sync if the last sync was more than `minutes` ago. Never throws. */
+export async function syncIfStale(minutes = 15) {
+  try {
+    if (!stravaConfigured() || !(await stravaConnected())) return;
+    const last = Number((await getSetting("strava_last_sync")) ?? 0);
+    if (Date.now() - last < minutes * 60_000) return;
+    await syncStrava();
+  } catch (e) {
+    console.error("Strava sync failed", e);
+  }
+}

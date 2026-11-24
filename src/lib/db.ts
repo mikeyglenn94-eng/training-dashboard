@@ -1,0 +1,75 @@
+import postgres from "postgres";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type Row = Record<string, any>;
+type Query = (text: string, params?: unknown[]) => Promise<Row[]>;
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS activities (
+  id BIGINT PRIMARY KEY,
+  sport TEXT NOT NULL,
+  name TEXT NOT NULL,
+  day TEXT NOT NULL,
+  start_epoch BIGINT NOT NULL,
+  distance_m DOUBLE PRECISION NOT NULL DEFAULT 0,
+  moving_s INTEGER NOT NULL DEFAULT 0,
+  elevation_m DOUBLE PRECISION NOT NULL DEFAULT 0,
+  avg_hr DOUBLE PRECISION
+);
+CREATE INDEX IF NOT EXISTS activities_day ON activities(day);
+CREATE TABLE IF NOT EXISTS strength_sessions (
+  id SERIAL PRIMARY KEY,
+  day TEXT NOT NULL,
+  title TEXT NOT NULL,
+  notes TEXT NOT NULL DEFAULT '',
+  exercises JSONB NOT NULL DEFAULT '[]',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS strength_day ON strength_sessions(day);
+CREATE TABLE IF NOT EXISTS planned (
+  id SERIAL PRIMARY KEY,
+  day TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  title TEXT NOT NULL,
+  notes TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS planned_day ON planned(day);
+`;
+
+const g = globalThis as unknown as { __q?: Promise<Query> };
+
+async function connect(): Promise<Query> {
+  const url = process.env.DATABASE_URL;
+  let q: Query;
+  if (url) {
+    const pg = postgres(url, { ssl: "require", max: 1, prepare: false });
+    q = async (t, p = []) => (await pg.unsafe(t, p as never[])) as unknown as Row[];
+    for (const stmt of SCHEMA.split(";").map((s) => s.trim()).filter(Boolean)) await q(stmt);
+  } else {
+    // Local development only: an in-process Postgres stored in ./.localdb
+    const { PGlite } = await import("@electric-sql/pglite");
+    const db = new PGlite("./.localdb");
+    await db.exec(SCHEMA);
+    q = async (t, p = []) => (await db.query(t, p)).rows as Row[];
+  }
+  return q;
+}
+
+export async function sql(text: string, params: unknown[] = []): Promise<Row[]> {
+  if (!g.__q) g.__q = connect().catch((e) => { g.__q = undefined; throw e; });
+  const q = await g.__q;
+  return q(text, params);
+}
+
+export async function getSetting(key: string): Promise<string | null> {
+  const rows = await sql("SELECT value FROM settings WHERE key = $1", [key]);
+  return rows[0]?.value ?? null;
+}
+
+export async function setSetting(key: string, value: string) {
+  await sql(
+    "INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+    [key, value],
+  );
+}

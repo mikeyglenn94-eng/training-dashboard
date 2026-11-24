@@ -1,69 +1,130 @@
-import Image from "next/image";
+import Link from "next/link";
+import Shell from "@/components/Shell";
+import ActivityRow from "@/components/ActivityRow";
+import { activitiesBetween, isDone, plannedBetween } from "@/lib/data";
+import { TZ, addDays, duration, label, today, weekStart } from "@/lib/dates";
+import { kindInfo, km } from "@/lib/sports";
+import { stravaConfigured, stravaConnected, syncIfStale } from "@/lib/strava";
 
-export default function Home() {
+export default async function Home() {
+  await syncIfStale();
+  const day = today();
+  const monday = weekStart(day);
+  const chartStart = addDays(monday, -7 * 7);
+
+  const [acts, planned, connected] = await Promise.all([
+    activitiesBetween(chartStart, addDays(monday, 6)),
+    plannedBetween(monday, addDays(monday, 6)),
+    stravaConnected(),
+  ]);
+
+  const week = acts.filter((a) => a.day >= monday);
+  const cardio = week.filter((a) => a.source === "strava" && a.kind !== "strength");
+  const lifts = week.filter((a) => a.kind === "strength");
+  const todays = planned.filter((p) => p.day === day);
+  const doneCount = planned.filter((p) => isDone(p, week)).length;
+
+  const weeks = Array.from({ length: 8 }, (_, i) => {
+    const start = addDays(chartStart, i * 7);
+    const end = addDays(start, 6);
+    const inWeek = acts.filter((a) => a.day >= start && a.day <= end && a.source === "strava" && a.kind !== "strength");
+    return { start, seconds: inWeek.reduce((t, a) => t + a.moving_s, 0) };
+  });
+  const maxSec = Math.max(...weeks.map((w) => w.seconds), 1);
+
+  const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hour12: false, timeZone: TZ }).format(new Date()));
+  const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <Shell title={greeting} subtitle={label(day, { weekday: "long", day: "numeric", month: "long" })}>
+      {!connected && (
+        <Link href="/settings" className="card mb-4 flex items-center justify-between border-orange-500/30 bg-orange-500/10">
+          <span>
+            <span className="block font-semibold text-orange-300">Connect Strava</span>
+            <span className="text-sm text-zinc-300">
+              {stravaConfigured() ? "Pull in your runs and rides automatically." : "Strava is not set up yet."}
+            </span>
+          </span>
+          <span className="text-orange-300">→</span>
+        </Link>
+      )}
+
+      <section className="card mb-4">
+        <div className="mb-2 flex items-center justify-between">
+          <h2 className="label">Today</h2>
+          <Link href="/schedule" className="text-sm text-lime-400">Plan</Link>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+        {todays.length === 0 ? (
+          <p className="py-2 text-zinc-400">Nothing planned. Rest day, or add something.</p>
+        ) : (
+          <ul className="divide-y divide-white/5">
+            {todays.map((p) => {
+              const done = isDone(p, week);
+              const k = kindInfo(p.kind);
+              return (
+                <li key={p.id} className="flex items-center gap-3 py-2.5">
+                  <span className={`flex h-6 w-6 items-center justify-center rounded-full border text-xs ${done ? "border-lime-400 bg-lime-400 text-zinc-950" : "border-zinc-600"}`}>
+                    {done ? "✓" : ""}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className={`font-medium ${done ? "text-zinc-400 line-through" : ""}`}>{p.title}</p>
+                    {p.notes && <p className="truncate text-sm text-zinc-400">{p.notes}</p>}
+                  </div>
+                  <span className={`text-xs font-medium ${k.color}`}>{k.label}</span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {todays.some((p) => p.kind === "strength" && !isDone(p, week)) && (
+          <Link href="/lifts/new" className="btn-primary mt-3 w-full">Log today&apos;s lifts</Link>
+        )}
+      </section>
+
+      <section className="mb-4 grid grid-cols-2 gap-3">
+        <Stat label="Cardio" value={`${km(cardio.reduce((t, a) => t + a.distance_m, 0))} km`} sub={duration(cardio.reduce((t, a) => t + a.moving_s, 0))} />
+        <Stat label="Lifts" value={String(lifts.length)} sub={lifts.length === 1 ? "session" : "sessions"} />
+        <Stat label="Plan" value={planned.length ? `${doneCount}/${planned.length}` : "None"} sub="done this week" />
+        <Stat label="Active days" value={String(new Set(week.map((a) => a.day)).size)} sub="of 7" />
+      </section>
+
+      <section className="card mb-4">
+        <h2 className="label mb-4">Cardio time, last 8 weeks</h2>
+        <div className="flex h-32 items-end gap-2">
+          {weeks.map((w, i) => (
+            <div key={w.start} className="flex h-full flex-1 flex-col items-center justify-end gap-1.5">
+              <span className="text-[10px] text-zinc-500">{w.seconds ? Math.round(w.seconds / 3600 * 10) / 10 : ""}</span>
+              <div
+                className={`w-full rounded-md ${i === 7 ? "bg-lime-400" : "bg-zinc-700"}`}
+                style={{ height: `${Math.max((w.seconds / maxSec) * 100, 3)}%` }}
+              />
+              <span className="text-[10px] text-zinc-500">{label(w.start, { day: "numeric", month: "numeric" })}</span>
+            </div>
+          ))}
         </div>
-      </main>
+        <p className="mt-2 text-right text-[10px] text-zinc-500">hours per week</p>
+      </section>
+
+      <section className="card">
+        <h2 className="label mb-1">Recent</h2>
+        {acts.length === 0 ? (
+          <p className="py-2 text-zinc-400">No sessions yet.</p>
+        ) : (
+          <div className="divide-y divide-white/5">
+            {acts.slice(0, 8).map((a) => <ActivityRow key={a.id} a={a} />)}
+          </div>
+        )}
+      </section>
+    </Shell>
+  );
+}
+
+function Stat({ label, value, sub }: { label: string; value: string; sub: string }) {
+  return (
+    <div className="card">
+      <p className="label">{label}</p>
+      <p className="mt-1 text-2xl font-bold tabular-nums">{value}</p>
+      <p className="text-sm text-zinc-400">{sub}</p>
     </div>
   );
 }
