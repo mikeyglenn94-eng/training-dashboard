@@ -30,7 +30,11 @@ export default function ActivityRow({ a, showDate = true }: { a: Activity; showD
       )}
     </div>
   );
-  return a.source === "manual" ? <Link href={`/lifts/${a.id.slice(1)}`}>{body}</Link> : body;
+  return a.source === "manual" ? (
+    <Link href={a.plannedId ? `/session/${a.plannedId}` : `/lifts/${a.id.slice(1)}`}>{body}</Link>
+  ) : (
+    body
+  );
 }
 
 function pace(seconds: number, meters: number) {

@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS strength_sessions (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS strength_day ON strength_sessions(day);
+ALTER TABLE strength_sessions ADD COLUMN IF NOT EXISTS planned_id INTEGER;
 CREATE TABLE IF NOT EXISTS planned (
   id SERIAL PRIMARY KEY,
   day TEXT NOT NULL,

@@ -1,0 +1,58 @@
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
+import Shell from "@/components/Shell";
+import StrengthForm from "@/components/StrengthForm";
+import PlanEditButton from "@/components/PlanEditButton";
+import { sql } from "@/lib/db";
+import { exerciseNames, lastSets, type Exercise } from "@/lib/data";
+import { label } from "@/lib/dates";
+import { parsePlan } from "@/lib/plan";
+import type { Kind } from "@/lib/sports";
+
+export const metadata = { title: "Session" };
+
+export default async function SessionPage({ params }: PageProps<"/session/[id]">) {
+  const { id } = await params;
+  const n = Number(id);
+  if (!Number.isInteger(n)) notFound();
+  const [p] = await sql("SELECT * FROM planned WHERE id = $1", [n]);
+  if (!p) notFound();
+  const back = `/schedule?view=day&date=${p.day}`;
+  if (p.kind !== "strength") redirect(back);
+
+  const [[log], names, last] = await Promise.all([
+    sql("SELECT * FROM strength_sessions WHERE planned_id = $1 ORDER BY id DESC LIMIT 1", [n]),
+    exerciseNames(),
+    lastSets(),
+  ]);
+  const logged = log
+    ? {
+        id: log.id as number,
+        notes: log.notes as string,
+        exercises: (typeof log.exercises === "string" ? JSON.parse(log.exercises) : log.exercises) as Exercise[],
+      }
+    : undefined;
+
+  return (
+    <Shell
+      title={p.title}
+      subtitle={`${label(p.day, { weekday: "long", day: "numeric", month: "short" })}${logged ? " · Logged" : ""}`}
+      action={<Link href={back} className="pb-1 text-sm text-zinc-400">Back</Link>}
+    >
+      <div className="mb-3 flex justify-end">
+        <PlanEditButton plan={{ id: p.id, day: p.day, kind: p.kind as Kind, title: p.title, notes: p.notes }} />
+      </div>
+      <StrengthForm
+        key={p.notes + (logged?.id ?? "")}
+        logged={logged}
+        plan={parsePlan(p.notes)}
+        plannedId={p.id}
+        title={p.title}
+        day={p.day}
+        back={back}
+        names={names}
+        last={last}
+      />
+    </Shell>
+  );
+}

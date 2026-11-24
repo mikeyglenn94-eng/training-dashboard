@@ -1,30 +1,35 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import Shell from "@/components/Shell";
 import StrengthForm from "@/components/StrengthForm";
 import { sql } from "@/lib/db";
 import { exerciseNames } from "@/lib/data";
-import { today } from "@/lib/dates";
 
 export const metadata = { title: "Edit lifts" };
 
+// Older or unplanned logged sessions. Planned ones open on /session/[id].
 export default async function EditLift({ params }: PageProps<"/lifts/[id]">) {
   const { id } = await params;
   const n = Number(id);
   if (!Number.isInteger(n)) notFound();
   const [row] = await sql("SELECT * FROM strength_sessions WHERE id = $1", [n]);
   if (!row) notFound();
+  if (row.planned_id) {
+    const [p] = await sql("SELECT id FROM planned WHERE id = $1", [row.planned_id]);
+    if (p) redirect(`/session/${p.id}`);
+  }
   const names = await exerciseNames();
-  const initial = {
-    id: row.id,
-    day: row.day,
-    title: row.title,
-    notes: row.notes,
-    exercises: typeof row.exercises === "string" ? JSON.parse(row.exercises) : row.exercises,
-  };
   return (
-    <Shell title="Edit session" action={<Link href="/lifts" className="text-sm text-zinc-400">Back</Link>}>
-      <StrengthForm initial={initial} names={names} last={{}} defaultDay={today()} />
+    <Shell title={row.title} subtitle="Logged session" action={<Link href="/" className="pb-1 text-sm text-zinc-400">Back</Link>}>
+      <StrengthForm
+        logged={{ id: row.id, notes: row.notes, exercises: typeof row.exercises === "string" ? JSON.parse(row.exercises) : row.exercises }}
+        plan={[]}
+        title={row.title}
+        day={row.day}
+        back="/"
+        names={names}
+        last={{}}
+      />
     </Shell>
   );
 }

@@ -17,6 +17,7 @@ export type Activity = {
   avg_hr: number | null;
   exercises?: Exercise[];
   notes?: string;
+  plannedId?: number | null;
 };
 
 export type Planned = { id: number; day: string; kind: Kind; title: string; notes: string };
@@ -55,6 +56,7 @@ export async function activitiesBetween(from: string, to: string): Promise<Activ
     avg_hr: null,
     exercises: typeof r.exercises === "string" ? JSON.parse(r.exercises) : r.exercises,
     notes: r.notes,
+    plannedId: r.planned_id ?? null,
   }));
   return [...a, ...b].sort((x, y) => (x.day < y.day ? 1 : x.day > y.day ? -1 : 0));
 }

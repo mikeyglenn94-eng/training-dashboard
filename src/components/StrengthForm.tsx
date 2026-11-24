@@ -4,47 +4,80 @@ import { useState } from "react";
 import { useFormStatus } from "react-dom";
 import { deleteStrength, saveStrength } from "@/app/actions";
 import type { Exercise, SetEntry } from "@/lib/data";
+import type { PlannedExercise } from "@/lib/plan";
 
-type Draft = { name: string; sets: { weight: string; reps: string }[] };
+type Row = { weight: string; reps: string };
+type Draft = { name: string; target: string; repsHint: string; weightHint: string; sets: Row[] };
 
-const toDraft = (e: Exercise): Draft => ({
+const fromLogged = (e: Exercise, plan?: PlannedExercise): Draft => ({
   name: e.name,
+  target: plan?.target ?? "",
+  repsHint: plan?.repsHint ?? "",
+  weightHint: plan?.weightHint ?? "",
   sets: e.sets.map((s) => ({ weight: s.weight?.toString() ?? "", reps: s.reps?.toString() ?? "" })),
 });
 
-const blank = (): Draft => ({ name: "", sets: [{ weight: "", reps: "" }] });
+const fromPlan = (p: PlannedExercise): Draft => ({
+  name: p.name,
+  target: p.target,
+  repsHint: p.repsHint,
+  weightHint: p.weightHint,
+  sets: Array.from({ length: p.sets }, () => ({ weight: "", reps: "" })),
+});
+
+const blank = (): Draft => ({ name: "", target: "", repsHint: "", weightHint: "", sets: [{ weight: "", reps: "" }] });
 
 export default function StrengthForm({
-  initial,
+  logged,
+  plan,
+  plannedId,
+  title,
+  day,
+  back,
   names,
   last,
-  defaultDay,
 }: {
-  initial?: { id: number; day: string; title: string; notes: string; exercises: Exercise[] };
+  logged?: { id: number; notes: string; exercises: Exercise[] };
+  plan: PlannedExercise[];
+  plannedId?: number;
+  title: string;
+  day: string;
+  back: string;
   names: string[];
   last: Record<string, { day: string; sets: SetEntry[] }>;
-  defaultDay: string;
 }) {
-  const [exercises, setExercises] = useState<Draft[]>(
-    initial?.exercises.length ? initial.exercises.map(toDraft) : [blank()],
-  );
+  const [exercises, setExercises] = useState<Draft[]>(() => {
+    if (!logged?.exercises.length) return plan.length ? plan.map(fromPlan) : [blank()];
+    // Show the plan with what was logged filled in, keeping any empty planned sets.
+    const key = (n: string) => n.trim().toLowerCase();
+    const merged = plan.map((p) => {
+      const e = logged.exercises.find((x) => key(x.name) === key(p.name));
+      if (!e) return fromPlan(p);
+      const d = fromLogged(e, p);
+      while (d.sets.length < p.sets) d.sets.push({ weight: "", reps: "" });
+      return d;
+    });
+    const extras = logged.exercises.filter((e) => !plan.some((p) => key(p.name) === key(e.name))).map((e) => fromLogged(e));
+    return [...merged, ...extras];
+  });
 
   const update = (i: number, fn: (d: Draft) => Draft) =>
     setExercises((xs) => xs.map((x, j) => (j === i ? fn(x) : x)));
+  const setRow = (i: number, k: number, patch: Partial<Row>) =>
+    update(i, (d) => ({ ...d, sets: d.sets.map((x, m) => (m === k ? { ...x, ...patch } : x)) }));
 
   const payload = JSON.stringify(
     exercises.map((e) => ({ name: e.name, sets: e.sets.map((s) => ({ weight: s.weight, reps: s.reps })) })),
   );
 
   return (
-    <form action={saveStrength} className="space-y-4">
-      {initial && <input type="hidden" name="id" value={initial.id} />}
+    <form action={saveStrength} className="space-y-3">
+      {logged && <input type="hidden" name="id" value={logged.id} />}
+      {plannedId && <input type="hidden" name="planned_id" value={plannedId} />}
+      <input type="hidden" name="title" value={title} />
+      <input type="hidden" name="day" value={day} />
+      <input type="hidden" name="back" value={back} />
       <input type="hidden" name="exercises" value={payload} />
-
-      <div className="grid grid-cols-[1fr_auto] gap-3">
-        <input name="title" defaultValue={initial?.title ?? ""} placeholder="Session name, e.g. Lower body" className="input" maxLength={200} />
-        <input type="date" name="day" defaultValue={initial?.day ?? defaultDay} className="input w-[9.5rem]" required />
-      </div>
 
       <datalist id="exercise-names">
         {names.map((n) => <option key={n} value={n} />)}
@@ -53,34 +86,42 @@ export default function StrengthForm({
       {exercises.map((ex, i) => {
         const prev = last[ex.name.trim().toLowerCase()];
         return (
-          <section key={i} className="card space-y-3">
-            <div className="flex items-center gap-2">
-              <input
-                value={ex.name}
-                onChange={(e) => update(i, (d) => ({ ...d, name: e.target.value }))}
-                list="exercise-names"
-                placeholder="Exercise, e.g. Back squat"
-                className="input font-semibold"
-                maxLength={80}
-              />
+          <section key={i} className="card space-y-2.5">
+            <div className="flex items-start gap-2">
+              <div className="min-w-0 flex-1">
+                <input
+                  value={ex.name}
+                  onChange={(e) => update(i, (d) => ({ ...d, name: e.target.value }))}
+                  list="exercise-names"
+                  placeholder="Exercise, e.g. Back squat"
+                  className="w-full bg-transparent text-lg font-semibold outline-none placeholder:text-zinc-600"
+                  maxLength={80}
+                />
+                {ex.target && <p className="text-sm text-lime-400/90">Target {ex.target}</p>}
+              </div>
               <button
                 type="button"
                 onClick={() => setExercises((xs) => (xs.length > 1 ? xs.filter((_, j) => j !== i) : [blank()]))}
-                className="px-2 text-xl text-zinc-600 active:text-rose-400"
+                className="px-1 text-xl text-zinc-600 active:text-rose-400"
                 aria-label="Remove exercise"
               >
                 ×
               </button>
             </div>
 
-            {prev && !initial && (
+            {prev && prev.day !== day && (
               <div className="flex items-center justify-between gap-2 text-sm text-zinc-400">
                 <span className="truncate">
                   Last time: {prev.sets.map((s) => `${s.weight ?? "BW"}×${s.reps ?? "?"}`).join(", ")}
                 </span>
                 <button
                   type="button"
-                  onClick={() => update(i, (d) => ({ ...d, sets: toDraft({ name: d.name, sets: prev.sets }).sets }))}
+                  onClick={() =>
+                    update(i, (d) => ({
+                      ...d,
+                      sets: prev.sets.map((s) => ({ weight: s.weight?.toString() ?? "", reps: s.reps?.toString() ?? "" })),
+                    }))
+                  }
                   className="shrink-0 rounded-lg bg-white/5 px-2.5 py-1 text-xs font-medium text-lime-400"
                 >
                   Same again
@@ -89,38 +130,41 @@ export default function StrengthForm({
             )}
 
             <div className="grid grid-cols-[2rem_1fr_1fr_2rem] items-center gap-2 text-xs text-zinc-500">
-              <span>Set</span>
+              <span className="text-center">Set</span>
               <span>kg</span>
               <span>Reps</span>
               <span />
             </div>
-            {ex.sets.map((s, k) => (
-              <div key={k} className="grid grid-cols-[2rem_1fr_1fr_2rem] items-center gap-2">
-                <span className="text-center text-sm text-zinc-500">{k + 1}</span>
-                <input
-                  inputMode="decimal"
-                  value={s.weight}
-                  onChange={(e) => update(i, (d) => ({ ...d, sets: d.sets.map((x, m) => (m === k ? { ...x, weight: e.target.value } : x)) }))}
-                  placeholder="0"
-                  className="input py-2.5 text-center tabular-nums"
-                />
-                <input
-                  inputMode="numeric"
-                  value={s.reps}
-                  onChange={(e) => update(i, (d) => ({ ...d, sets: d.sets.map((x, m) => (m === k ? { ...x, reps: e.target.value } : x)) }))}
-                  placeholder="0"
-                  className="input py-2.5 text-center tabular-nums"
-                />
-                <button
-                  type="button"
-                  onClick={() => update(i, (d) => ({ ...d, sets: d.sets.length > 1 ? d.sets.filter((_, m) => m !== k) : d.sets }))}
-                  className="text-lg text-zinc-600 active:text-rose-400"
-                  aria-label="Remove set"
-                >
-                  ×
-                </button>
-              </div>
-            ))}
+            {ex.sets.map((s, k) => {
+              const filled = s.weight !== "" || s.reps !== "";
+              return (
+                <div key={k} className="grid grid-cols-[2rem_1fr_1fr_2rem] items-center gap-2">
+                  <span className={`text-center text-sm font-medium ${filled ? "text-lime-400" : "text-zinc-500"}`}>{k + 1}</span>
+                  <input
+                    inputMode="decimal"
+                    value={s.weight}
+                    onChange={(e) => setRow(i, k, { weight: e.target.value })}
+                    placeholder={ex.weightHint || (k > 0 && ex.sets[k - 1].weight) || "kg"}
+                    className="input py-2.5 text-center tabular-nums"
+                  />
+                  <input
+                    inputMode="numeric"
+                    value={s.reps}
+                    onChange={(e) => setRow(i, k, { reps: e.target.value })}
+                    placeholder={ex.repsHint || "reps"}
+                    className="input py-2.5 text-center tabular-nums"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => update(i, (d) => ({ ...d, sets: d.sets.length > 1 ? d.sets.filter((_, m) => m !== k) : d.sets }))}
+                    className="text-lg text-zinc-600 active:text-rose-400"
+                    aria-label="Remove set"
+                  >
+                    ×
+                  </button>
+                </div>
+              );
+            })}
             <button
               type="button"
               onClick={() => update(i, (d) => ({ ...d, sets: [...d.sets, { ...(d.sets[d.sets.length - 1] ?? { weight: "", reps: "" }) }] }))}
@@ -136,18 +180,18 @@ export default function StrengthForm({
         + Add exercise
       </button>
 
-      <textarea name="notes" defaultValue={initial?.notes ?? ""} placeholder="Notes (optional)" rows={2} className="input" maxLength={2000} />
+      <textarea name="notes" defaultValue={logged?.notes ?? ""} placeholder="How did it go? (optional)" rows={2} className="input" maxLength={2000} />
 
       <SaveButton />
 
-      {initial && (
+      {logged && (
         <button
           formAction={deleteStrength}
           formNoValidate
-          onClick={(e) => { if (!confirm("Delete this session?")) e.preventDefault(); }}
+          onClick={(e) => { if (!confirm("Clear what you logged for this session?")) e.preventDefault(); }}
           className="w-full py-3 text-sm text-rose-400"
         >
-          Delete session
+          Clear logged sets
         </button>
       )}
     </form>

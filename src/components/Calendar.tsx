@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { deletePlanned, deletePlannedMany, pastePlanned, savePlanned } from "@/app/actions";
 import { KINDS, kindInfo, type Kind } from "@/lib/sports";
 
@@ -37,6 +38,7 @@ export default function Calendar(props: {
   const [editing, setEditing] = useState<Editing | null>(null);
   const [toast, setToast] = useState("");
   const [pending, start] = useTransition();
+  const router = useRouter();
 
   // The clipboard survives moving between weeks and months.
   useEffect(() => {
@@ -213,7 +215,9 @@ export default function Calendar(props: {
                       onTap={() =>
                         selecting
                           ? toggle([p.id])
-                          : setEditing({ id: p.id, day: p.day, kind: p.kind, title: p.title, notes: p.notes })
+                          : p.kind === "strength"
+                            ? router.push(`/session/${p.id}`)
+                            : setEditing({ id: p.id, day: p.day, kind: p.kind, title: p.title, notes: p.notes })
                       }
                     />
                   ))}
@@ -373,7 +377,7 @@ function MonthGrid(props: {
   );
 }
 
-function Editor({ e, onClose }: { e: Editing; onClose: () => void }) {
+export function Editor({ e, onClose }: { e: Editing; onClose: () => void }) {
   const [pending, start] = useTransition();
   return (
     <div className="fixed inset-0 z-40 flex items-end bg-black/60" onClick={onClose}>

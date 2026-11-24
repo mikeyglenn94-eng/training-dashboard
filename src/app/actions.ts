@@ -128,8 +128,14 @@ function cleanExercises(raw: unknown): Exercise[] {
     .slice(0, 30);
 }
 
+function safeBack(form: FormData) {
+  const v = String(form.get("back") ?? "");
+  return v.startsWith("/") && !v.startsWith("//") ? v : "/";
+}
+
 export async function saveStrength(form: FormData) {
   const id = Number(form.get("id") || 0);
+  const plannedId = Number(form.get("planned_id") || 0) || null;
   const day = str(form, "day");
   const title = str(form, "title") || "Strength";
   const notes = str(form, "notes", 2000);
@@ -143,18 +149,18 @@ export async function saveStrength(form: FormData) {
       day, title, notes, JSON.stringify(exercises), id,
     ]);
   } else {
-    await sql("INSERT INTO strength_sessions (day, title, notes, exercises) VALUES ($1,$2,$3,$4)", [
-      day, title, notes, JSON.stringify(exercises),
+    await sql("INSERT INTO strength_sessions (day, title, notes, exercises, planned_id) VALUES ($1,$2,$3,$4,$5)", [
+      day, title, notes, JSON.stringify(exercises), plannedId,
     ]);
   }
   revalidatePath("/", "layout");
-  redirect("/lifts");
+  redirect(safeBack(form));
 }
 
 export async function deleteStrength(form: FormData) {
   await sql("DELETE FROM strength_sessions WHERE id = $1", [Number(form.get("id"))]);
   revalidatePath("/", "layout");
-  redirect("/lifts");
+  redirect(safeBack(form));
 }
 
 export async function syncNow() {

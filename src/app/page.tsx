@@ -63,7 +63,8 @@ export default async function Home() {
               const done = isDone(p, week);
               const k = kindInfo(p.kind);
               return (
-                <li key={p.id} className="flex items-center gap-3 py-2.5">
+                <li key={p.id} className="relative flex items-center gap-3 py-2.5">
+                  {p.kind === "strength" && <Link href={`/session/${p.id}`} className="absolute inset-0" aria-label={`Open ${p.title}`} />}
                   <span className={`flex h-6 w-6 items-center justify-center rounded-full border text-xs ${done ? "border-lime-400 bg-lime-400 text-zinc-950" : "border-zinc-600"}`}>
                     {done ? "✓" : ""}
                   </span>
@@ -77,9 +78,12 @@ export default async function Home() {
             })}
           </ul>
         )}
-        {todays.some((p) => p.kind === "strength" && !isDone(p, week)) && (
-          <Link href="/lifts/new" className="btn-primary mt-3 w-full">Log today&apos;s lifts</Link>
-        )}
+        {(() => {
+          const lift = todays.find((p) => p.kind === "strength" && !isDone(p, week));
+          return lift ? (
+            <Link href={`/session/${lift.id}`} className="btn-primary mt-3 w-full">Log {lift.title}</Link>
+          ) : null;
+        })()}
       </section>
 
       <section className="mb-4 grid grid-cols-2 gap-3">
