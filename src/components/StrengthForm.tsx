@@ -167,13 +167,39 @@ export default function StrengthForm({
                 </div>
               );
             })}
-            <button
-              type="button"
-              onClick={() => update(i, (d) => ({ ...d, sets: [...d.sets, { ...(d.sets[d.sets.length - 1] ?? { weight: "", reps: "" }) }] }))}
-              className="w-full rounded-xl border border-dashed border-white/10 py-2 text-sm text-zinc-400 active:bg-white/5"
-            >
-              + Add set
-            </button>
+            <div className="flex gap-2">
+              {(() => {
+                // Autofill: copy the last filled set into every empty set after it.
+                const src = ex.sets.findLastIndex((x) => x.weight !== "" || x.reps !== "");
+                const canFill = src >= 0 && ex.sets.slice(src + 1).some((x) => x.weight === "" && x.reps === "");
+                return canFill ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      update(i, (d) => ({
+                        ...d,
+                        sets: d.sets.map((x, m) =>
+                          m > src && x.weight === "" && x.reps === ""
+                            ? // Pyramids keep their own reps per set, so only the weight is copied.
+                              { weight: d.sets[src].weight, reps: d.repsList ? "" : d.sets[src].reps }
+                            : x,
+                        ),
+                      }))
+                    }
+                    className="flex-1 rounded-xl bg-lime-400/15 py-2 text-sm font-semibold text-lime-400 active:bg-lime-400/25"
+                  >
+                    Autofill {ex.sets[src].weight || "BW"}{ex.repsList ? " kg" : ` × ${ex.sets[src].reps || "?"}`}
+                  </button>
+                ) : null;
+              })()}
+              <button
+                type="button"
+                onClick={() => update(i, (d) => ({ ...d, sets: [...d.sets, { ...(d.sets[d.sets.length - 1] ?? { weight: "", reps: "" }) }] }))}
+                className="flex-1 rounded-xl border border-dashed border-white/10 py-2 text-sm text-zinc-400 active:bg-white/5"
+              >
+                + Add set
+              </button>
+            </div>
           </section>
         );
       })}
