@@ -5,6 +5,8 @@ import { activitiesBetween, isDone, plannedBetween } from "@/lib/data";
 import { TZ, addDays, duration, label, today, weekStart } from "@/lib/dates";
 import { kindInfo, km } from "@/lib/sports";
 import { stravaConfigured, stravaConnected, syncIfStale } from "@/lib/strava";
+import { getSetting } from "@/lib/db";
+import { plannedKm } from "@/lib/running";
 
 export default async function Home() {
   await syncIfStale();
@@ -12,15 +14,20 @@ export default async function Home() {
   const monday = weekStart(day);
   const chartStart = addDays(monday, -7 * 7);
 
-  const [acts, planned, connected] = await Promise.all([
+  const [acts, planned, connected, targetSetting] = await Promise.all([
     activitiesBetween(chartStart, addDays(monday, 6)),
     plannedBetween(monday, addDays(monday, 6)),
     stravaConnected(),
+    getSetting("weekly_km_target"),
   ]);
 
   const week = acts.filter((a) => a.day >= monday);
   const cardio = week.filter((a) => a.source === "strava" && a.kind !== "strength");
   const runs = cardio.filter((a) => a.kind === "run");
+  const runKm = runs.reduce((t, a) => t + a.distance_m, 0) / 1000;
+  const planKm = planned.filter((p) => p.kind === "run").reduce((t, p) => t + (plannedKm(p.title, p.notes) ?? 0), 0);
+  const target = targetSetting ? Number(targetSetting) : planKm;
+  const targetFrom = targetSetting ? "your target" : "planned";
   const lifts = week.filter((a) => a.kind === "strength");
   const todays = planned.filter((p) => p.day === day);
   const doneCount = planned.filter((p) => isDone(p, week)).length;
@@ -64,7 +71,9 @@ export default async function Home() {
               const k = kindInfo(p.kind);
               return (
                 <li key={p.id} className="relative flex items-center gap-3 py-2.5">
-                  {p.kind === "strength" && <Link href={`/session/${p.id}`} className="absolute inset-0" aria-label={`Open ${p.title}`} />}
+                  {p.kind !== "other" && p.kind !== "wod" && (
+                    <Link href={p.kind === "strength" ? `/session/${p.id}` : `/run/${p.id}`} className="absolute inset-0" aria-label={`Open ${p.title}`} />
+                  )}
                   <span className={`flex h-6 w-6 items-center justify-center rounded-full border text-xs ${done ? "border-lime-400 bg-lime-400 text-zinc-950" : "border-zinc-600"}`}>
                     {done ? "✓" : ""}
                   </span>
@@ -87,18 +96,31 @@ export default async function Home() {
       </section>
 
       <section className="mb-4 grid grid-cols-2 gap-3">
-        <div className="card col-span-2 flex items-end justify-between">
-          <div>
-            <p className="label">Running this week</p>
-            <p className="mt-1 text-4xl font-bold tabular-nums">
-              {km(runs.reduce((t, a) => t + a.distance_m, 0))}<span className="ml-1 text-xl font-semibold text-zinc-400">km</span>
+        <div className="card col-span-2">
+          <div className="flex items-end justify-between">
+            <div>
+              <p className="label">Running this week</p>
+              <p className="mt-1 text-4xl font-bold tabular-nums">
+                {km(runKm * 1000)}
+                <span className="ml-1 text-xl font-semibold text-zinc-400">{target > 0 ? `of ${Math.round(target * 10) / 10} km` : "km"}</span>
+              </p>
+            </div>
+            <p className="pb-1 text-right text-sm text-zinc-400">
+              {runs.length} {runs.length === 1 ? "run" : "runs"}
+              <br />
+              {duration(runs.reduce((t, a) => t + a.moving_s, 0))}
             </p>
           </div>
-          <p className="pb-1 text-right text-sm text-zinc-400">
-            {runs.length} {runs.length === 1 ? "run" : "runs"}
-            <br />
-            {duration(runs.reduce((t, a) => t + a.moving_s, 0))}
-          </p>
+          {target > 0 && (
+            <>
+              <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-zinc-800">
+                <div className="h-full rounded-full bg-lime-400" style={{ width: `${Math.min((runKm / target) * 100, 100)}%` }} />
+              </div>
+              <p className="mt-1.5 text-xs text-zinc-500">
+                {runKm >= target ? "Target hit." : `${(Math.round((target - runKm) * 10) / 10).toFixed(1)} km to go`} · {targetFrom}
+              </p>
+            </>
+          )}
         </div>
         <Stat label="Cardio time" value={duration(cardio.reduce((t, a) => t + a.moving_s, 0))} sub="all cardio" />
         <Stat label="Lifts" value={String(lifts.length)} sub={lifts.length === 1 ? "session" : "sessions"} />

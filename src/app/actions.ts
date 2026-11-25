@@ -181,6 +181,16 @@ export async function syncNow() {
   revalidatePath("/", "layout");
 }
 
+export async function saveRunTarget(form: FormData) {
+  const v = parseFloat(String(form.get("km") ?? "").replace(",", "."));
+  if (Number.isFinite(v) && v > 0 && v < 1000) {
+    await sql("INSERT INTO settings (key, value) VALUES ('weekly_km_target', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", [String(v)]);
+  } else {
+    await sql("DELETE FROM settings WHERE key = 'weekly_km_target'");
+  }
+  revalidatePath("/", "layout");
+}
+
 export async function disconnectStrava() {
   await sql("DELETE FROM settings WHERE key LIKE 'strava_%'");
   revalidatePath("/", "layout");

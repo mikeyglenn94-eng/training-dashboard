@@ -372,7 +372,9 @@ export default function Calendar(props: {
                           ? toggle([p.id])
                           : p.kind === "strength"
                             ? router.push(`/session/${p.id}`)
-                            : setEditing({ id: p.id, day: p.day, kind: p.kind, title: p.title, notes: p.notes }),
+                            : p.kind === "run" || p.kind === "ride" || p.kind === "swim"
+                              ? router.push(`/run/${p.id}`)
+                              : setEditing({ id: p.id, day: p.day, kind: p.kind, title: p.title, notes: p.notes }),
                       )}
                     />
                   ))}

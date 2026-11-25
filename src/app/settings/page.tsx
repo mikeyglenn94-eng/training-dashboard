@@ -1,5 +1,5 @@
 import Shell from "@/components/Shell";
-import { disconnectStrava, logout, syncNow } from "../actions";
+import { disconnectStrava, logout, saveRunTarget, syncNow } from "../actions";
 import { getSetting, sql } from "@/lib/db";
 import { TZ } from "@/lib/dates";
 import { stravaConfigured, stravaConnected } from "@/lib/strava";
@@ -8,10 +8,11 @@ export const metadata = { title: "Settings" };
 
 export default async function Settings({ searchParams }: PageProps<"/settings">) {
   const { strava } = await searchParams;
-  const [connected, last, count] = await Promise.all([
+  const [connected, last, count, target] = await Promise.all([
     stravaConnected(),
     getSetting("strava_last_sync"),
     sql("SELECT COUNT(*)::int AS n FROM activities"),
+    getSetting("weekly_km_target"),
   ]);
   const lastText = last
     ? new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: TZ }).format(new Date(Number(last)))
@@ -37,6 +38,18 @@ export default async function Settings({ searchParams }: PageProps<"/settings">)
         ) : (
           <a href="/api/strava/connect" className="btn-primary w-full bg-orange-500 text-white">Connect with Strava</a>
         )}
+      </section>
+
+      <section className="card mt-4 space-y-3">
+        <h2 className="label">Weekly running target</h2>
+        <p className="text-sm text-zinc-400">
+          Leave empty to use the distance from your planned runs each week.
+        </p>
+        <form action={saveRunTarget} className="flex gap-2">
+          <input name="km" inputMode="decimal" defaultValue={target ?? ""} placeholder="From my plan" className="input" />
+          <span className="self-center text-zinc-400">km</span>
+          <button className="btn-primary px-5">Save</button>
+        </form>
       </section>
 
       <form action={logout} className="mt-4">

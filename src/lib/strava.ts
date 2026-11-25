@@ -116,3 +116,24 @@ export async function syncIfStale(minutes = 15) {
     console.error("Strava sync failed", e);
   }
 }
+
+export type Lap = { distance_m: number; moving_s: number };
+
+/** Laps for one activity, fetched from Strava once and then kept. */
+export async function activityLaps(id: string | number): Promise<Lap[]> {
+  const [row] = await sql("SELECT laps FROM activities WHERE id = $1", [id]);
+  if (row?.laps) return typeof row.laps === "string" ? JSON.parse(row.laps) : row.laps;
+  if (!stravaConfigured() || !(await stravaConnected())) return [];
+  try {
+    const token = await accessToken();
+    const res = await fetch(`${API}/activities/${id}/laps`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+    if (!res.ok) throw new Error(`Strava laps error ${res.status}`);
+    const raw = (await res.json()) as { distance: number; moving_time: number }[];
+    const laps: Lap[] = raw.map((l) => ({ distance_m: l.distance || 0, moving_s: Math.round(l.moving_time || 0) }));
+    await sql("UPDATE activities SET laps = $1 WHERE id = $2", [laps, id]);
+    return laps;
+  } catch (e) {
+    console.error(e);
+    return [];
+  }
+}

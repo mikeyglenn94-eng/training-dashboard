@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS activities (
   avg_hr DOUBLE PRECISION
 );
 CREATE INDEX IF NOT EXISTS activities_day ON activities(day);
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS laps JSONB;
 CREATE TABLE IF NOT EXISTS strength_sessions (
   id SERIAL PRIMARY KEY,
   day TEXT NOT NULL,
