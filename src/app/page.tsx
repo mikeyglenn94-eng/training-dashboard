@@ -3,7 +3,7 @@ import Shell from "@/components/Shell";
 import ActivityRow from "@/components/ActivityRow";
 import { activitiesBetween, isDone, plannedBetween } from "@/lib/data";
 import { TZ, addDays, duration, label, today, weekStart } from "@/lib/dates";
-import { kindInfo, km } from "@/lib/sports";
+import { km } from "@/lib/sports";
 import { stravaConfigured, stravaConnected, syncIfStale } from "@/lib/strava";
 import { getSetting } from "@/lib/db";
 import { plannedKm } from "@/lib/running";
@@ -29,7 +29,6 @@ export default async function Home() {
   const target = targetSetting ? Number(targetSetting) : planKm;
   const targetFrom = targetSetting ? "your target" : "planned";
   const lifts = week.filter((a) => a.kind === "strength");
-  const todays = planned.filter((p) => p.day === day);
   const doneCount = planned.filter((p) => isDone(p, week)).length;
 
   const weeks = Array.from({ length: 8 }, (_, i) => {
@@ -57,43 +56,6 @@ export default async function Home() {
         </Link>
       )}
 
-      <section className="card mb-4">
-        <div className="mb-2 flex items-center justify-between">
-          <h2 className="label">Today</h2>
-          <Link href="/schedule" className="text-sm text-lime-400">Plan</Link>
-        </div>
-        {todays.length === 0 ? (
-          <p className="py-2 text-zinc-400">Nothing planned. Rest day, or add something.</p>
-        ) : (
-          <ul className="divide-y divide-white/5">
-            {todays.map((p) => {
-              const done = isDone(p, week);
-              const k = kindInfo(p.kind);
-              return (
-                <li key={p.id} className="relative flex items-center gap-3 py-2.5">
-                  {p.kind !== "other" && p.kind !== "wod" && (
-                    <Link href={p.kind === "strength" ? `/session/${p.id}` : `/run/${p.id}`} className="absolute inset-0" aria-label={`Open ${p.title}`} />
-                  )}
-                  <span className={`flex h-6 w-6 items-center justify-center rounded-full border text-xs ${done ? "border-lime-400 bg-lime-400 text-zinc-950" : "border-zinc-600"}`}>
-                    {done ? "✓" : ""}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className={`font-medium ${done ? "text-zinc-400 line-through" : ""}`}>{p.title}</p>
-                    {p.notes && <p className="truncate text-sm text-zinc-400">{p.notes}</p>}
-                  </div>
-                  <span className={`text-xs font-medium ${k.color}`}>{k.label}</span>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        {(() => {
-          const lift = todays.find((p) => p.kind === "strength" && !isDone(p, week));
-          return lift ? (
-            <Link href={`/session/${lift.id}`} className="btn-primary mt-3 w-full">Log {lift.title}</Link>
-          ) : null;
-        })()}
-      </section>
 
       <section className="mb-4 grid grid-cols-2 gap-3">
         <div className="card col-span-2">
