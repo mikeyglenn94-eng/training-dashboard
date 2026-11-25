@@ -9,6 +9,23 @@ export function e1rm(w: number, r: number) {
   return r <= 1 ? w : w * (1 + r / 30);
 }
 
+/**
+ * The main compound lifts. Variations with a machine, dumbbells or one leg are left out,
+ * e.g. "Box squat" counts but "Bulgarian split squat (Smith)" does not.
+ */
+export function isCompound(name: string): boolean {
+  const n = name.toLowerCase();
+  if (/smith|dumbbell|\bdb\b|machine|split|bulgarian|goblet|hack|lunge|single|one arm|1 arm|kettlebell/.test(n)) return false;
+  return (
+    /squat/.test(n) ||
+    /bench( press)?\b/.test(n) ||
+    /dead\s?lift/.test(n) ||
+    /(overhead|military|strict|push)\s*press|\bohp\b/.test(n) ||
+    /weighted\s*(pull|chin)/.test(n) ||
+    /(barbell|pendlay|bent over)\s*row/.test(n)
+  );
+}
+
 /** Every exercise with its best set from each session, oldest first. */
 export async function liftHistory(): Promise<Lift[]> {
   const rows = await sql("SELECT day, exercises FROM strength_sessions ORDER BY day, id");
@@ -18,7 +35,7 @@ export async function liftHistory(): Promise<Lift[]> {
     for (const e of ex ?? []) {
       const key = e.name.trim().toLowerCase();
       const good = e.sets.filter((s) => (s.weight ?? 0) > 0 && (s.reps ?? 0) > 0 && (s.reps ?? 0) <= 12);
-      if (!key || !good.length) continue;
+      if (!key || !good.length || !isCompound(e.name)) continue;
       const top = good.reduce((a, b) => (e1rm(b.weight!, b.reps!) > e1rm(a.weight!, a.reps!) ? b : a));
       const point: Point = {
         day: r.day,

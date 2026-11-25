@@ -47,9 +47,9 @@ export default async function Progress({ searchParams }: PageProps<"/progress">)
   }
 
   return (
-    <Shell title="Progress" subtitle="Your lifts">
+    <Shell title="Progress" subtitle="Compound lifts">
       {lifts.length === 0 ? (
-        <div className="card py-10 text-center text-zinc-400">Log a strength session and your lifts appear here.</div>
+        <div className="card py-10 text-center text-zinc-400">Your compound lifts (squat, bench, deadlift, overhead press, weighted pull-ups, rows) appear here once you log them.</div>
       ) : (
         <ul className="space-y-2">
           {lifts.map((l) => {
