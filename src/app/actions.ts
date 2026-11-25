@@ -121,7 +121,8 @@ export async function copyLastWeek(form: FormData) {
 function cleanExercises(raw: unknown): Exercise[] {
   if (!Array.isArray(raw)) return [];
   const num = (v: unknown) => {
-    const n = typeof v === "number" ? v : parseFloat(String(v ?? ""));
+    // Accept "87,5" as well as "87.5".
+    const n = typeof v === "number" ? v : parseFloat(String(v ?? "").replace(",", "."));
     return Number.isFinite(n) && n >= 0 && n < 10000 ? n : null;
   };
   return raw
@@ -154,11 +155,11 @@ export async function saveStrength(form: FormData) {
   if (!isDay(day)) return;
   if (id) {
     await sql("UPDATE strength_sessions SET day=$1, title=$2, notes=$3, exercises=$4 WHERE id=$5", [
-      day, title, notes, JSON.stringify(exercises), id,
+      day, title, notes, exercises, id,
     ]);
   } else {
     await sql("INSERT INTO strength_sessions (day, title, notes, exercises, planned_id) VALUES ($1,$2,$3,$4,$5)", [
-      day, title, notes, JSON.stringify(exercises), plannedId,
+      day, title, notes, exercises, plannedId,
     ]);
   }
   revalidatePath("/", "layout");
