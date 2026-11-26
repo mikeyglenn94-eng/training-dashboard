@@ -37,6 +37,14 @@ CREATE TABLE IF NOT EXISTS planned (
   notes TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS planned_day ON planned(day);
+CREATE TABLE IF NOT EXISTS blocks (
+  id SERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  start_day TEXT NOT NULL,
+  weeks INTEGER NOT NULL DEFAULT 6,
+  lifts JSONB NOT NULL DEFAULT '[]',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 `;
 
 const g = globalThis as unknown as { __q?: Promise<Query> };

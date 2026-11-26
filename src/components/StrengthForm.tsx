@@ -5,6 +5,7 @@ import { useFormStatus } from "react-dom";
 import { deleteStrength, saveStrength } from "@/app/actions";
 import type { Exercise, SetEntry } from "@/lib/data";
 import type { PlannedExercise } from "@/lib/plan";
+import { nameKey } from "@/lib/block";
 
 type Row = { weight: string; reps: string };
 type Draft = { name: string; target: string; repsHint: string; weightHint: string; repsList?: string[]; sets: Row[] };
@@ -38,6 +39,7 @@ export default function StrengthForm({
   back,
   names,
   last,
+  blockPlan = {},
 }: {
   logged?: { id: number; notes: string; exercises: Exercise[] };
   plan: PlannedExercise[];
@@ -47,6 +49,8 @@ export default function StrengthForm({
   back: string;
   names: string[];
   last: Record<string, { day: string; sets: SetEntry[] }>;
+  /** Planned sets from the strength block for this day, by nameKey. */
+  blockPlan?: Record<string, { weight: number; reps: number }[]>;
 }) {
   const [exercises, setExercises] = useState<Draft[]>(() => {
     if (!logged?.exercises.length) return plan.length ? plan.map(fromPlan) : [blank()];
@@ -87,6 +91,8 @@ export default function StrengthForm({
 
       {exercises.map((ex, i) => {
         const prev = last[ex.name.trim().toLowerCase()];
+        const bp = blockPlan[nameKey(ex.name)];
+        const empty = ex.sets.every((x) => x.weight === "" && x.reps === "");
         return (
           <section key={i} className="card space-y-2.5">
             <div className="flex items-start gap-2">
@@ -110,6 +116,21 @@ export default function StrengthForm({
                 ×
               </button>
             </div>
+
+            {bp && (
+              <div className="flex items-center justify-between gap-2 text-sm text-zinc-400">
+                <span className="truncate">Block: {bp.map((x) => `${x.weight}×${x.reps}`).join(", ")}</span>
+                {empty && (
+                  <button
+                    type="button"
+                    onClick={() => update(i, (d) => ({ ...d, sets: bp.map((x) => ({ weight: String(x.weight), reps: String(x.reps) })) }))}
+                    className="shrink-0 rounded-lg bg-lime-400/15 px-2.5 py-1 text-xs font-semibold text-lime-400"
+                  >
+                    Use plan
+                  </button>
+                )}
+              </div>
+            )}
 
             {prev && prev.day !== day && (
               <div className="flex items-center justify-between gap-2 text-sm text-zinc-400">
@@ -146,14 +167,14 @@ export default function StrengthForm({
                     inputMode="decimal"
                     value={s.weight}
                     onChange={(e) => setRow(i, k, { weight: e.target.value })}
-                    placeholder={ex.weightHint || (k > 0 && ex.sets[k - 1].weight) || "kg"}
+                    placeholder={bp?.[k] ? String(bp[k].weight) : ex.weightHint || (k > 0 && ex.sets[k - 1].weight) || "kg"}
                     className="input py-2.5 text-center tabular-nums"
                   />
                   <input
                     inputMode="numeric"
                     value={s.reps}
                     onChange={(e) => setRow(i, k, { reps: e.target.value })}
-                    placeholder={ex.repsList?.[k] || ex.repsHint || "reps"}
+                    placeholder={bp?.[k] ? String(bp[k].reps) : ex.repsList?.[k] || ex.repsHint || "reps"}
                     className="input py-2.5 text-center tabular-nums"
                   />
                   <button
