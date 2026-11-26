@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import Shell from "@/components/Shell";
 import PlanEditButton from "@/components/PlanEditButton";
 import { sql } from "@/lib/db";
+import { scheduleBack } from "@/lib/back";
 import { duration, label } from "@/lib/dates";
 import { compareLaps, diffColor, plannedKm, secToPace, targetPaces } from "@/lib/running";
 import { km, sportToKind, type Kind } from "@/lib/sports";
@@ -10,14 +11,16 @@ import { activityLaps, syncIfStale } from "@/lib/strava";
 
 export const metadata = { title: "Run" };
 
-export default async function RunPage({ params }: PageProps<"/run/[id]">) {
+export default async function RunPage({ params, searchParams }: PageProps<"/run/[id]">) {
   const { id } = await params;
+  const sp = await searchParams;
   const n = Number(id);
   if (!Number.isInteger(n)) notFound();
   const [p] = await sql("SELECT * FROM planned WHERE id = $1", [n]);
-  if (!p) notFound();
-  if (p.kind === "strength") redirect(`/session/${n}`);
-  const back = `/schedule?view=day&date=${p.day}`;
+  // Already deleted (e.g. a stale tab): just go to the calendar.
+  if (!p) redirect(scheduleBack(sp.back, ""));
+  if (p.kind === "strength") redirect(`/session/${n}${sp.back ? `?back=${encodeURIComponent(String(sp.back))}` : ""}`);
+  const back = scheduleBack(sp.back, p.day);
 
   await syncIfStale();
   const rows = await sql("SELECT * FROM activities WHERE day = $1 ORDER BY start_epoch", [p.day]);
@@ -42,7 +45,7 @@ export default async function RunPage({ params }: PageProps<"/run/[id]">) {
       <section className="card mb-3">
         <div className="mb-2 flex items-center justify-between">
           <h2 className="label">Plan</h2>
-          <PlanEditButton plan={{ id: p.id, day: p.day, kind: p.kind as Kind, title: p.title, notes: p.notes }} />
+          <PlanEditButton back={back} plan={{ id: p.id, day: p.day, kind: p.kind as Kind, title: p.title, notes: p.notes }} />
         </div>
         {lines.length ? (
           <ul className="space-y-1 text-zinc-300">{lines.map((l, i) => <li key={i}>{l}</li>)}</ul>

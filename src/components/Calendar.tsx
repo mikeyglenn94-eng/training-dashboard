@@ -371,9 +371,9 @@ export default function Calendar(props: {
                         selecting
                           ? toggle([p.id])
                           : p.kind === "strength"
-                            ? router.push(`/session/${p.id}`)
+                            ? router.push(`/session/${p.id}?back=${encodeURIComponent(href(view, date))}`)
                             : p.kind === "run" || p.kind === "ride" || p.kind === "swim"
-                              ? router.push(`/run/${p.id}`)
+                              ? router.push(`/run/${p.id}?back=${encodeURIComponent(href(view, date))}`)
                               : setEditing({ id: p.id, day: p.day, kind: p.kind, title: p.title, notes: p.notes }),
                       )}
                     />
@@ -571,7 +571,7 @@ function MonthGrid(props: {
   );
 }
 
-export function Editor({ e, onClose }: { e: Editing; onClose: () => void }) {
+export function Editor({ e, onClose, back }: { e: Editing; onClose: () => void; back?: string }) {
   const [pending, start] = useTransition();
   return (
     <div className="fixed inset-0 z-40 flex items-end bg-black/60" onClick={onClose}>
@@ -609,7 +609,8 @@ export function Editor({ e, onClose }: { e: Editing; onClose: () => void }) {
               if (!confirm("Delete this session?")) return;
               const fd = new FormData();
               fd.set("id", String(e.id));
-              start(async () => { await deletePlanned(fd); onClose(); });
+              if (back) fd.set("back", back);
+              start(async () => { await deletePlanned(fd); if (!back) onClose(); });
             }}
             className="w-full py-2 text-sm text-rose-400"
           >

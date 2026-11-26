@@ -4,6 +4,7 @@ import Shell from "@/components/Shell";
 import StrengthForm from "@/components/StrengthForm";
 import PlanEditButton from "@/components/PlanEditButton";
 import { sql } from "@/lib/db";
+import { scheduleBack } from "@/lib/back";
 import { exerciseNames, lastSets, type Exercise } from "@/lib/data";
 import { label } from "@/lib/dates";
 import { parsePlan } from "@/lib/plan";
@@ -11,14 +12,16 @@ import type { Kind } from "@/lib/sports";
 
 export const metadata = { title: "Session" };
 
-export default async function SessionPage({ params }: PageProps<"/session/[id]">) {
+export default async function SessionPage({ params, searchParams }: PageProps<"/session/[id]">) {
   const { id } = await params;
+  const sp = await searchParams;
   const n = Number(id);
   if (!Number.isInteger(n)) notFound();
   const [p] = await sql("SELECT * FROM planned WHERE id = $1", [n]);
-  if (!p) notFound();
-  const back = `/schedule?view=day&date=${p.day}`;
-  if (p.kind !== "strength") redirect(back);
+  // Already deleted (e.g. a stale tab): just go to the calendar.
+  if (!p) redirect(scheduleBack(sp.back, ""));
+  const back = scheduleBack(sp.back, p.day);
+  if (p.kind !== "strength") redirect(`/run/${n}${sp.back ? `?back=${encodeURIComponent(String(sp.back))}` : ""}`);
 
   const [[log], names, last] = await Promise.all([
     sql("SELECT * FROM strength_sessions WHERE planned_id = $1 ORDER BY id DESC LIMIT 1", [n]),
@@ -40,7 +43,7 @@ export default async function SessionPage({ params }: PageProps<"/session/[id]">
       action={<Link href={back} className="pb-1 text-sm text-zinc-400">Back</Link>}
     >
       <div className="mb-3 flex justify-end">
-        <PlanEditButton plan={{ id: p.id, day: p.day, kind: p.kind as Kind, title: p.title, notes: p.notes }} />
+        <PlanEditButton back={back} plan={{ id: p.id, day: p.day, kind: p.kind as Kind, title: p.title, notes: p.notes }} />
       </div>
       <StrengthForm
         key={p.notes + (logged?.id ?? "")}

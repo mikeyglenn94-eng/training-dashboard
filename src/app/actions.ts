@@ -101,6 +101,8 @@ export async function deletePlannedMany(ids: number[]) {
 export async function deletePlanned(form: FormData) {
   await sql("DELETE FROM planned WHERE id = $1", [Number(form.get("id"))]);
   revalidatePath("/", "layout");
+  // Deleting from a session's own page: go back to the calendar instead of the gone page.
+  if (form.get("back")) redirect(safeBack(form));
 }
 
 export async function copyLastWeek(form: FormData) {
