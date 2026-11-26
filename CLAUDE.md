@@ -1,0 +1,50 @@
+@AGENTS.md
+
+# Training dashboard
+
+Mikey's personal, mobile-first training app. Only he uses it. He is not technical: give plain, short, click-by-click answers, no jargon or tables unless asked.
+
+Live: https://training-dashboard-black.vercel.app (password is the `APP_PASSWORD` setting in Vercel; ask Mikey, never print it).
+Code: this folder, pushed to the private GitHub repo `training-dashboard`, branch `main`.
+
+## What it does
+
+- **Home** (`src/app/page.tsx`): running km this week vs weekly target (Settings value, or the sum of km in this week's planned runs), cardio time, lifts, plan done count, 8-week km chart, recent sessions.
+- **Schedule** (`src/app/schedule/page.tsx` + `src/components/Calendar.tsx`): day/week/month views, All/Running/Lifting filter, select + copy/paste sessions (single, day, week, "paste week here" keeps weekdays), drag and drop between days (press and hold on touch), edit panel. Day view always shows a week strip.
+- **Strength session** (`src/app/session/[id]`): tap a strength session to log it. Plan lines like `Bench press 4 x 6-8`, `Box squat 8/6/4/3` (pyramid) and `Superset: a / b 3 x 12` become set rows (`src/lib/plan.ts`). Autofill, "Last time" + Same again. Saved to `strength_sessions` with `planned_id`.
+- **Run session** (`src/app/run/[id]`): Strava activity for that day vs plan, laps from Strava (cached in `activities.laps`), each lap matched to the nearest target pace written in the plan (`src/lib/running.ts`).
+- **Progress** (`src/app/progress`): compound lifts only (`isCompound` in `src/lib/progress.ts`), est. 1RM chart per lift.
+- **Settings**: Strava connect/sync, weekly running target, sign out.
+- Strava sync: on page load if older than 15 min, plus a daily Vercel cron (`vercel.json` → `/api/cron/sync`).
+
+## Stack
+
+Next.js 16 (App Router, read `AGENTS.md`: APIs differ from older Next.js; docs in `node_modules/next/dist/docs/`), React 19, Tailwind 4, Postgres via the `postgres` package. Hosted on Vercel (Hobby), database is Neon (free) connected through Vercel. Password lock is `src/proxy.ts`. Server actions in `src/app/actions.ts`. Schema is created/migrated on first connect in `src/lib/db.ts` (`CREATE ... IF NOT EXISTS` / `ADD COLUMN IF NOT EXISTS`).
+
+Without `DATABASE_URL`, local dev uses an in-process PGlite database in `.localdb`. `.env.local` holds `APP_PASSWORD=test123` and `AUTH_SECRET` for local testing.
+
+## Gotchas (learned the hard way)
+
+- **JSONB: pass JS objects/arrays as query params, never `JSON.stringify(...)`.** On Neon, a stringified value gets stored as a JSON *string* and breaks `jsonb_array_elements` (this crashed every session page once). PGlite hides the bug locally.
+- Port 3123 on this Mac is used by something else; test locally on another port, e.g. `npx next start -p 3471`.
+- Deleting a planned session from its own page must redirect (pass `back`), or the page re-renders a deleted row.
+- Session/run pages take `?back=` (the schedule URL they came from) so Back/Save/Delete return to the same calendar view.
+
+## Workflow
+
+- Check: `npx next typegen && npx tsc --noEmit && npx eslint src && npm run build`.
+- Test UI at phone size (390x844) before deploying. Screenshot and look at it.
+- Deploy: commit, `git push`, then `npx vercel deploy --prod --yes` (the Vercel CLI is already logged in on this Mac; project is linked in `.vercel/`).
+- Change live data (e.g. load a coach's plan): `npx vercel env pull <scratch file> --environment production --yes`, read `DATABASE_URL` from it, run a short `node -e` script with `postgres(url, { ssl: "require", prepare: false })`, then delete the scratch file. Insert planned sessions into `planned (day, kind, title, notes)`; `kind` is one of `run, ride, swim, strength, wod, other`; `notes` is one item per line.
+- Logs: `npx vercel logs --environment production --query 'level:error'` (Hobby keeps about 30 minutes).
+
+## How Mikey uses it
+
+His coach sends the week's plan (usually pasted into chat, or by email). Load it as planned sessions: strength lines in `Exercise sets x reps` or pyramid `a/b/c/d` form so the logger parses them; leave out weights unless asked; keep run paces in the text (`5:15/km`) so the run screen can compare them.
+
+## Ideas not built yet
+
+- Weekly report for the coach (km, runs vs plan, lifts), optionally drafted to Gmail.
+- Rest timer in the strength logger.
+- Auto-load coach plan emails each morning (needs the coach's name/email).
+- Show the pace result on the schedule card ("4:24 vs 4:22").
