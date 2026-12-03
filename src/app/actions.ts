@@ -139,6 +139,12 @@ function cleanExercises(raw: unknown): Exercise[] {
     .slice(0, 30);
 }
 
+/** Planned exercise names (lowercased) that were removed in the logger, so they don't come back. */
+function cleanSkipped(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.map((x) => String(x ?? "").trim().toLowerCase().slice(0, 80)).filter(Boolean))].slice(0, 30);
+}
+
 function safeBack(form: FormData) {
   const v = String(form.get("back") ?? "");
   return v.startsWith("/") && !v.startsWith("//") ? v : "/";
@@ -159,14 +165,18 @@ export async function saveStrength(form: FormData) {
   try {
     exercises = cleanExercises(JSON.parse(String(form.get("exercises") ?? "[]")));
   } catch {}
+  let skipped: string[] = [];
+  try {
+    skipped = cleanSkipped(JSON.parse(String(form.get("skipped") ?? "[]")));
+  } catch {}
   if (!isDay(day)) return;
   if (id) {
-    await sql("UPDATE strength_sessions SET day=$1, title=$2, notes=$3, exercises=$4 WHERE id=$5", [
-      day, title, notes, exercises, id,
+    await sql("UPDATE strength_sessions SET day=$1, title=$2, notes=$3, exercises=$4, skipped=$5 WHERE id=$6", [
+      day, title, notes, exercises, skipped, id,
     ]);
-  } else {
-    await sql("INSERT INTO strength_sessions (day, title, notes, exercises, planned_id) VALUES ($1,$2,$3,$4,$5)", [
-      day, title, notes, exercises, plannedId,
+  } else if (exercises.length || notes) {
+    await sql("INSERT INTO strength_sessions (day, title, notes, exercises, planned_id, skipped) VALUES ($1,$2,$3,$4,$5,$6)", [
+      day, title, notes, exercises, plannedId, skipped,
     ]);
   }
   revalidatePath("/", "layout");
@@ -184,12 +194,14 @@ export async function autosaveStrength(input: {
   title: string;
   notes: string;
   exercises: unknown;
+  skipped?: unknown;
 }): Promise<number | null> {
   const day = String(input.day ?? "");
   if (!isDay(day)) return null;
   const title = String(input.title ?? "").trim().slice(0, 200) || "Strength";
   const notes = String(input.notes ?? "").trim().slice(0, 2000);
   const exercises = cleanExercises(input.exercises);
+  const skipped = cleanSkipped(input.skipped);
   const plannedId = Number(input.plannedId) || null;
   let id = Number(input.id) || 0;
   // Never create a second log for the same planned session.
@@ -198,14 +210,16 @@ export async function autosaveStrength(input: {
     id = row?.id ?? 0;
   }
   if (id) {
-    await sql("UPDATE strength_sessions SET day=$1, title=$2, notes=$3, exercises=$4 WHERE id=$5", [
-      day, title, notes, exercises, id,
+    await sql("UPDATE strength_sessions SET day=$1, title=$2, notes=$3, exercises=$4, skipped=$5 WHERE id=$6", [
+      day, title, notes, exercises, skipped, id,
     ]);
     return id;
   }
+  // Nothing logged yet: don't create a log (it would tick the session off as done).
+  if (!exercises.length && !notes) return null;
   const [row] = await sql(
-    "INSERT INTO strength_sessions (day, title, notes, exercises, planned_id) VALUES ($1,$2,$3,$4,$5) RETURNING id",
-    [day, title, notes, exercises, plannedId],
+    "INSERT INTO strength_sessions (day, title, notes, exercises, planned_id, skipped) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id",
+    [day, title, notes, exercises, plannedId, skipped],
   );
   return row.id as number;
 }

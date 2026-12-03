@@ -8,9 +8,10 @@ import type { PlannedExercise } from "@/lib/plan";
 import { nameKey } from "@/lib/block";
 
 type Row = { weight: string; reps: string };
-type Draft = { name: string; target: string; repsHint: string; weightHint: string; repsList?: string[]; sets: Row[] };
+type Draft = { planName?: string; name: string; target: string; repsHint: string; weightHint: string; repsList?: string[]; sets: Row[] };
 
 const fromLogged = (e: Exercise, plan?: PlannedExercise): Draft => ({
+  planName: plan?.name,
   name: e.name,
   target: plan?.target ?? "",
   repsHint: plan?.repsHint ?? "",
@@ -20,6 +21,7 @@ const fromLogged = (e: Exercise, plan?: PlannedExercise): Draft => ({
 });
 
 const fromPlan = (p: PlannedExercise): Draft => ({
+  planName: p.name,
   name: p.name,
   target: p.target,
   repsHint: p.repsHint,
@@ -27,6 +29,8 @@ const fromPlan = (p: PlannedExercise): Draft => ({
   repsList: p.repsList,
   sets: Array.from({ length: p.sets }, () => ({ weight: "", reps: "" })),
 });
+
+const key = (n: string) => n.trim().toLowerCase();
 
 const blank = (): Draft => ({ name: "", target: "", repsHint: "", weightHint: "", sets: [{ weight: "", reps: "" }] });
 
@@ -41,7 +45,7 @@ export default function StrengthForm({
   last,
   blockPlan = {},
 }: {
-  logged?: { id: number; notes: string; exercises: Exercise[] };
+  logged?: { id: number; notes: string; exercises: Exercise[]; skipped?: string[] };
   plan: PlannedExercise[];
   plannedId?: number;
   title: string;
@@ -53,10 +57,12 @@ export default function StrengthForm({
   blockPlan?: Record<string, { weight: number; reps: number }[]>;
 }) {
   const [exercises, setExercises] = useState<Draft[]>(() => {
-    if (!logged?.exercises.length) return plan.length ? plan.map(fromPlan) : [blank()];
+    const skipped = new Set(logged?.skipped ?? []);
+    const shown = plan.filter((p) => !skipped.has(key(p.name)) || logged?.exercises.some((x) => key(x.name) === key(p.name)));
+    if (!logged?.exercises.length) return shown.length ? shown.map(fromPlan) : [blank()];
     // Show the plan with what was logged filled in, keeping any empty planned sets.
-    const key = (n: string) => n.trim().toLowerCase();
-    const merged = plan.map((p) => {
+    // Planned exercises that were removed (or renamed) stay away.
+    const merged = shown.map((p) => {
       const e = logged.exercises.find((x) => key(x.name) === key(p.name));
       if (!e) return fromPlan(p);
       const d = fromLogged(e, p);
@@ -73,7 +79,14 @@ export default function StrengthForm({
     update(i, (d) => ({ ...d, sets: d.sets.map((x, m) => (m === k ? { ...x, ...patch } : x)) }));
 
   const [notes, setNotes] = useState(logged?.notes ?? "");
-  const toSave = exercises.map((e) => ({ name: e.name, sets: e.sets.map((s) => ({ weight: s.weight, reps: s.reps })) }));
+  // Planned exercises no longer on the page (removed or renamed), so they don't come back.
+  // A renamed planned exercise with nothing logged yet isn't saved, so it keeps its planned slot.
+  const unlogged = (e: Draft) => e.sets.every((x) => x.weight.trim() === "" && x.reps.trim() === "");
+  const skipped = plan
+    .filter((p) => !exercises.some((e) => key(e.name) === key(p.name) || (e.planName && key(e.planName) === key(p.name) && unlogged(e))))
+    .map((p) => key(p.name));
+  const skippedJson = JSON.stringify(skipped);
+  const toSave = exercises.map((e) => ({ planName: e.planName, name: e.name, sets: e.sets.map((s) => ({ weight: s.weight, reps: s.reps })) }));
   const payload = JSON.stringify(toSave);
 
   // ---- Autosave ----
@@ -82,7 +95,7 @@ export default function StrengthForm({
   const [savedId, setSavedId] = useState<number | undefined>(logged?.id);
   const [status, setStatus] = useState<"idle" | "saving" | "saved" | "offline">("idle");
   const draftKey = `strength-draft-${plannedId ?? day}`;
-  const latest = useRef({ exercises: toSave, notes });
+  const latest = useRef({ exercises: toSave, notes, skipped });
   const idRef = useRef(savedId);
   const version = useRef(0); // bumps on every edit
   const savedVersion = useRef(0);
@@ -90,7 +103,7 @@ export default function StrengthForm({
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const stopped = useRef(false);
   const retry = useRef<() => void>(() => {});
-  const lastSeen = useRef(payload + "\u0000" + notes);
+  const lastSeen = useRef(payload + "\u0000" + notes + "\u0000" + skippedJson);
 
   const saveNow = useCallback(() => {
     clearTimeout(timer.current);
@@ -107,10 +120,16 @@ export default function StrengthForm({
           title,
           notes: latest.current.notes,
           exercises: latest.current.exercises,
+          skipped: latest.current.skipped,
         });
         if (id) {
           idRef.current = id;
           setSavedId(id);
+        } else {
+          // Nothing logged yet, so nothing saved to the app; the phone copy keeps any removals.
+          savedVersion.current = Math.max(savedVersion.current, v);
+          setStatus("idle");
+          return;
         }
         savedVersion.current = Math.max(savedVersion.current, v);
         if (savedVersion.current === version.current) {
@@ -130,15 +149,14 @@ export default function StrengthForm({
 
   // Restore an unsaved copy left on this phone (e.g. no signal last time).
   useEffect(() => {
-    let draft: { exercises: { name: string; sets: Row[] }[]; notes: string } | null = null;
+    let draft: { exercises: { planName?: string; name: string; sets: Row[] }[]; notes: string } | null = null;
     try { draft = JSON.parse(localStorage.getItem(draftKey) ?? "null"); } catch {}
     if (!draft?.exercises?.length) return;
-    const key = (n: string) => n.trim().toLowerCase();
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-off restore from phone storage
     setExercises((xs) =>
       draft.exercises.map((e) => {
-        const p = xs.find((x) => key(x.name) === key(e.name)) ?? blank();
-        return { ...p, name: e.name, sets: e.sets.length ? e.sets : p.sets };
+        const p = xs.find((x) => key(x.name) === key(e.name) || (e.planName && x.planName && key(x.planName) === key(e.planName))) ?? blank();
+        return { ...p, planName: e.planName ?? p.planName, name: e.name, sets: e.sets.length ? e.sets : p.sets };
       }),
     );
     setNotes(draft.notes ?? "");
@@ -146,16 +164,16 @@ export default function StrengthForm({
 
   // On every edit: keep a phone copy now, save to the app shortly after.
   useEffect(() => {
-    latest.current = { exercises: JSON.parse(payload), notes };
+    latest.current = { exercises: JSON.parse(payload), notes, skipped: JSON.parse(skippedJson) };
     // Only real changes count (not just opening the page).
-    const snap = payload + "\u0000" + notes;
+    const snap = payload + "\u0000" + notes + "\u0000" + skippedJson;
     if (snap === lastSeen.current || stopped.current) return;
     lastSeen.current = snap;
     version.current += 1;
     try { localStorage.setItem(draftKey, JSON.stringify(latest.current)); } catch {}
     clearTimeout(timer.current);
     timer.current = setTimeout(saveNow, 800);
-  }, [payload, notes, draftKey, saveNow]);
+  }, [payload, notes, skippedJson, draftKey, saveNow]);
 
   // Save straight away when the phone is locked, the app is switched, or the page is left.
   useEffect(() => {
@@ -189,6 +207,7 @@ export default function StrengthForm({
       <input type="hidden" name="day" value={day} />
       <input type="hidden" name="back" value={back} />
       <input type="hidden" name="exercises" value={payload} />
+      <input type="hidden" name="skipped" value={skippedJson} />
 
       <datalist id="exercise-names">
         {names.map((n) => <option key={n} value={n} />)}

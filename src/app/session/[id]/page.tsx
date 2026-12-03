@@ -35,6 +35,7 @@ export default async function SessionPage({ params, searchParams }: PageProps<"/
         id: log.id as number,
         notes: log.notes as string,
         exercises: (typeof log.exercises === "string" ? JSON.parse(log.exercises) : log.exercises) as Exercise[],
+        skipped: (log.skipped ?? []) as string[],
       }
     : undefined;
 
