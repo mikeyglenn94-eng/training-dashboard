@@ -145,8 +145,13 @@ function safeBack(form: FormData) {
 }
 
 export async function saveStrength(form: FormData) {
-  const id = Number(form.get("id") || 0);
+  let id = Number(form.get("id") || 0);
   const plannedId = Number(form.get("planned_id") || 0) || null;
+  // Autosave may already have created the log for this planned session.
+  if (!id && plannedId) {
+    const [row] = await sql("SELECT id FROM strength_sessions WHERE planned_id = $1 ORDER BY id DESC LIMIT 1", [plannedId]);
+    id = row?.id ?? 0;
+  }
   const day = str(form, "day");
   const title = str(form, "title") || "Strength";
   const notes = str(form, "notes", 2000);
@@ -166,6 +171,43 @@ export async function saveStrength(form: FormData) {
   }
   revalidatePath("/", "layout");
   redirect(safeBack(form));
+}
+
+/**
+ * Autosave from the strength logger: saves in place and returns the row id, without
+ * redirecting or refreshing the page (that would interrupt typing).
+ */
+export async function autosaveStrength(input: {
+  id?: number;
+  plannedId?: number;
+  day: string;
+  title: string;
+  notes: string;
+  exercises: unknown;
+}): Promise<number | null> {
+  const day = String(input.day ?? "");
+  if (!isDay(day)) return null;
+  const title = String(input.title ?? "").trim().slice(0, 200) || "Strength";
+  const notes = String(input.notes ?? "").trim().slice(0, 2000);
+  const exercises = cleanExercises(input.exercises);
+  const plannedId = Number(input.plannedId) || null;
+  let id = Number(input.id) || 0;
+  // Never create a second log for the same planned session.
+  if (!id && plannedId) {
+    const [row] = await sql("SELECT id FROM strength_sessions WHERE planned_id = $1 ORDER BY id DESC LIMIT 1", [plannedId]);
+    id = row?.id ?? 0;
+  }
+  if (id) {
+    await sql("UPDATE strength_sessions SET day=$1, title=$2, notes=$3, exercises=$4 WHERE id=$5", [
+      day, title, notes, exercises, id,
+    ]);
+    return id;
+  }
+  const [row] = await sql(
+    "INSERT INTO strength_sessions (day, title, notes, exercises, planned_id) VALUES ($1,$2,$3,$4,$5) RETURNING id",
+    [day, title, notes, exercises, plannedId],
+  );
+  return row.id as number;
 }
 
 export async function deleteStrength(form: FormData) {

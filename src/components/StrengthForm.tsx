@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
-import { deleteStrength, saveStrength } from "@/app/actions";
+import { autosaveStrength, deleteStrength, saveStrength } from "@/app/actions";
 import type { Exercise, SetEntry } from "@/lib/data";
 import type { PlannedExercise } from "@/lib/plan";
 import { nameKey } from "@/lib/block";
@@ -72,13 +72,118 @@ export default function StrengthForm({
   const setRow = (i: number, k: number, patch: Partial<Row>) =>
     update(i, (d) => ({ ...d, sets: d.sets.map((x, m) => (m === k ? { ...x, ...patch } : x)) }));
 
-  const payload = JSON.stringify(
-    exercises.map((e) => ({ name: e.name, sets: e.sets.map((s) => ({ weight: s.weight, reps: s.reps })) })),
-  );
+  const [notes, setNotes] = useState(logged?.notes ?? "");
+  const toSave = exercises.map((e) => ({ name: e.name, sets: e.sets.map((s) => ({ weight: s.weight, reps: s.reps })) }));
+  const payload = JSON.stringify(toSave);
+
+  // ---- Autosave ----
+  // Every change is kept on the phone straight away, then saved to the app a moment later.
+  // If there's no signal it keeps retrying; the phone copy is restored if the page is reopened first.
+  const [savedId, setSavedId] = useState<number | undefined>(logged?.id);
+  const [status, setStatus] = useState<"idle" | "saving" | "saved" | "offline">("idle");
+  const draftKey = `strength-draft-${plannedId ?? day}`;
+  const latest = useRef({ exercises: toSave, notes });
+  const idRef = useRef(savedId);
+  const version = useRef(0); // bumps on every edit
+  const savedVersion = useRef(0);
+  const chain = useRef<Promise<void>>(Promise.resolve());
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const stopped = useRef(false);
+  const retry = useRef<() => void>(() => {});
+  const lastSeen = useRef(payload + "\u0000" + notes);
+
+  const saveNow = useCallback(() => {
+    clearTimeout(timer.current);
+    if (stopped.current || savedVersion.current === version.current) return chain.current;
+    chain.current = chain.current.then(async () => {
+      const v = version.current;
+      if (stopped.current || savedVersion.current >= v) return;
+      setStatus("saving");
+      try {
+        const id = await autosaveStrength({
+          id: idRef.current,
+          plannedId,
+          day,
+          title,
+          notes: latest.current.notes,
+          exercises: latest.current.exercises,
+        });
+        if (id) {
+          idRef.current = id;
+          setSavedId(id);
+        }
+        savedVersion.current = Math.max(savedVersion.current, v);
+        if (savedVersion.current === version.current) {
+          try { localStorage.removeItem(draftKey); } catch {}
+          setStatus("saved");
+        }
+      } catch {
+        setStatus("offline");
+        timer.current = setTimeout(() => retry.current(), 5000);
+      }
+    });
+    return chain.current;
+  }, [plannedId, day, title, draftKey]);
+  useEffect(() => {
+    retry.current = () => void saveNow();
+  }, [saveNow]);
+
+  // Restore an unsaved copy left on this phone (e.g. no signal last time).
+  useEffect(() => {
+    let draft: { exercises: { name: string; sets: Row[] }[]; notes: string } | null = null;
+    try { draft = JSON.parse(localStorage.getItem(draftKey) ?? "null"); } catch {}
+    if (!draft?.exercises?.length) return;
+    const key = (n: string) => n.trim().toLowerCase();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-off restore from phone storage
+    setExercises((xs) =>
+      draft.exercises.map((e) => {
+        const p = xs.find((x) => key(x.name) === key(e.name)) ?? blank();
+        return { ...p, name: e.name, sets: e.sets.length ? e.sets : p.sets };
+      }),
+    );
+    setNotes(draft.notes ?? "");
+  }, [draftKey]);
+
+  // On every edit: keep a phone copy now, save to the app shortly after.
+  useEffect(() => {
+    latest.current = { exercises: JSON.parse(payload), notes };
+    // Only real changes count (not just opening the page).
+    const snap = payload + "\u0000" + notes;
+    if (snap === lastSeen.current || stopped.current) return;
+    lastSeen.current = snap;
+    version.current += 1;
+    try { localStorage.setItem(draftKey, JSON.stringify(latest.current)); } catch {}
+    clearTimeout(timer.current);
+    timer.current = setTimeout(saveNow, 800);
+  }, [payload, notes, draftKey, saveNow]);
+
+  // Save straight away when the phone is locked, the app is switched, or the page is left.
+  useEffect(() => {
+    const flush = () => { void saveNow(); };
+    const onHide = () => { if (document.visibilityState === "hidden") flush(); };
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", flush);
+    window.addEventListener("online", flush);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", flush);
+      window.removeEventListener("online", flush);
+      flush();
+    };
+  }, [saveNow]);
 
   return (
-    <form action={saveStrength} className="space-y-3">
-      {logged && <input type="hidden" name="id" value={logged.id} />}
+    <form
+      action={saveStrength}
+      onSubmit={() => {
+        // The Save button sends everything itself; stop autosave so they don't overlap.
+        stopped.current = true;
+        clearTimeout(timer.current);
+        try { localStorage.removeItem(draftKey); } catch {}
+      }}
+      className="space-y-3"
+    >
+      {savedId && <input type="hidden" name="id" value={savedId} />}
       {plannedId && <input type="hidden" name="planned_id" value={plannedId} />}
       <input type="hidden" name="title" value={title} />
       <input type="hidden" name="day" value={day} />
@@ -229,15 +334,27 @@ export default function StrengthForm({
         + Add exercise
       </button>
 
-      <textarea name="notes" defaultValue={logged?.notes ?? ""} placeholder="How did it go? (optional)" rows={2} className="input" maxLength={2000} />
+      <textarea name="notes" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="How did it go? (optional)" rows={2} className="input" maxLength={2000} />
+
+      <p className={`text-center text-sm ${status === "offline" ? "text-amber-400" : "text-zinc-500"}`} aria-live="polite">
+        {status === "saving" && "Saving…"}
+        {status === "saved" && "All changes saved"}
+        {status === "offline" && "No signal – kept on this phone, will save when back online"}
+        {status === "idle" && "Changes save automatically"}
+      </p>
 
       <SaveButton />
 
-      {logged && (
+      {savedId && (
         <button
           formAction={deleteStrength}
           formNoValidate
-          onClick={(e) => { if (!confirm("Clear what you logged for this session?")) e.preventDefault(); }}
+          onClick={(e) => {
+            if (!confirm("Clear what you logged for this session?")) return e.preventDefault();
+            stopped.current = true;
+            clearTimeout(timer.current);
+            try { localStorage.removeItem(draftKey); } catch {}
+          }}
           className="w-full py-3 text-sm text-rose-400"
         >
           Clear logged sets
@@ -251,7 +368,7 @@ function SaveButton() {
   const { pending } = useFormStatus();
   return (
     <button disabled={pending} className="btn-primary w-full disabled:opacity-60">
-      {pending ? "Saving…" : "Save session"}
+      {pending ? "Saving…" : "Done"}
     </button>
   );
 }
