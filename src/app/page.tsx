@@ -1,46 +1,107 @@
 import Link from "next/link";
 import Shell from "@/components/Shell";
 import ActivityRow from "@/components/ActivityRow";
-import { activitiesBetween, isDone, plannedBetween } from "@/lib/data";
-import { TZ, addDays, duration, label, today, weekStart } from "@/lib/dates";
+import PlanTile, { type RemainingItem } from "@/components/PlanTile";
+import { activitiesBetween, isDone, plannedBetween, type Activity, type Planned } from "@/lib/data";
+import { TZ, addDays, addMonths, diffDays, duration, label, monthStart, today, weekStart } from "@/lib/dates";
 import { km } from "@/lib/sports";
 import { stravaConfigured, stravaConnected, syncIfStale } from "@/lib/strava";
 import { getSetting } from "@/lib/db";
 import { plannedKm } from "@/lib/running";
 
-export default async function Home() {
-  await syncIfStale();
-  const day = today();
-  const monday = weekStart(day);
-  const chartStart = addDays(monday, -7 * 7);
+type Range = "week" | "month";
 
+/** Totals for one period, counting only days up to `upTo` (so a part-week compares fairly). */
+function totals(acts: Activity[], planned: Planned[], from: string, upTo: string) {
+  const inRange = acts.filter((a) => a.day >= from && a.day <= upTo);
+  const cardio = inRange.filter((a) => a.source === "strava" && a.kind !== "strength");
+  const runs = cardio.filter((a) => a.kind === "run");
+  const plan = planned.filter((p) => p.day >= from && p.day <= upTo);
+  return {
+    runKm: runs.reduce((t, a) => t + a.distance_m, 0) / 1000,
+    runs: runs.length,
+    runTime: runs.reduce((t, a) => t + a.moving_s, 0),
+    cardioTime: cardio.reduce((t, a) => t + a.moving_s, 0),
+    lifts: inRange.filter((a) => a.kind === "strength").length,
+    activeDays: new Set(inRange.map((a) => a.day)).size,
+    planDone: plan.filter((p) => isDone(p, inRange)).length,
+  };
+}
+
+export default async function Home({ searchParams }: PageProps<"/">) {
+  await syncIfStale();
+  const sp = await searchParams;
+  const range: Range = sp.range === "month" ? "month" : "week";
+  const day = today();
+
+  // This period and the one before it, up to the same point.
+  const start = range === "week" ? weekStart(day) : monthStart(day);
+  const end = range === "week" ? addDays(start, 6) : addDays(addMonths(start, 1), -1);
+  const prevStart = range === "week" ? addDays(start, -7) : addMonths(start, -1);
+  const prevEnd = addDays(start, -1);
+  const prevUpTo = [addDays(prevStart, diffDays(start, day)), prevEnd].sort()[0];
+  const periodDays = diffDays(start, end) + 1;
+  const prevName = range === "week" ? "last week" : "last month";
+
+  const chartStart = range === "week" ? addDays(start, -7 * 7) : addMonths(start, -5);
   const [acts, planned, connected, targetSetting] = await Promise.all([
-    activitiesBetween(chartStart, addDays(monday, 6)),
-    plannedBetween(monday, addDays(monday, 6)),
+    activitiesBetween([chartStart, prevStart].sort()[0], end),
+    plannedBetween(prevStart, end),
     stravaConnected(),
     getSetting("weekly_km_target"),
   ]);
 
-  const week = acts.filter((a) => a.day >= monday);
-  const cardio = week.filter((a) => a.source === "strava" && a.kind !== "strength");
-  const runs = cardio.filter((a) => a.kind === "run");
-  const runKm = runs.reduce((t, a) => t + a.distance_m, 0) / 1000;
-  const planKm = planned.filter((p) => p.kind === "run").reduce((t, p) => t + (plannedKm(p.title, p.notes) ?? 0), 0);
-  const target = targetSetting ? Number(targetSetting) : planKm;
-  const targetFrom = targetSetting ? "your target" : "planned";
-  const lifts = week.filter((a) => a.kind === "strength");
-  const doneCount = planned.filter((p) => isDone(p, week)).length;
+  const now = totals(acts, planned, start, end);
+  const before = totals(acts, planned, prevStart, prevUpTo);
+  const current = planned.filter((p) => p.day >= start);
+  const periodActs = acts.filter((a) => a.day >= start && a.day <= end);
 
-  const weeks = Array.from({ length: 8 }, (_, i) => {
-    const start = addDays(chartStart, i * 7);
-    const end = addDays(start, 6);
-    const inWeek = acts.filter((a) => a.day >= start && a.day <= end && a.source === "strava" && a.kind === "run");
-    return { start, meters: inWeek.reduce((t, a) => t + a.distance_m, 0) };
+  const planKm = current.filter((p) => p.kind === "run").reduce((t, p) => t + (plannedKm(p.title, p.notes) ?? 0), 0);
+  const target = targetSetting ? (Number(targetSetting) * periodDays) / 7 : planKm;
+  const targetFrom = targetSetting ? (range === "week" ? "your target" : "your weekly target × weeks") : "planned";
+
+  const homeHref = range === "week" ? "/" : "/?range=month";
+  const remaining: RemainingItem[] = current
+    .filter((p) => !isDone(p, periodActs))
+    .map((p) => {
+      const back = `back=${encodeURIComponent(homeHref)}`;
+      return {
+        id: p.id,
+        day: p.day,
+        dayLabel: p.day === day ? "Today" : label(p.day, { weekday: "short", day: "numeric", month: "short" }),
+        kind: p.kind,
+        title: p.title,
+        detail: p.notes.split("\n")[0] ?? "",
+        href:
+          p.kind === "strength"
+            ? `/session/${p.id}?${back}`
+            : ["run", "ride", "swim"].includes(p.kind)
+              ? `/run/${p.id}?${back}`
+              : `/schedule?view=day&date=${p.day}`,
+        missed: p.day < day,
+      };
+    });
+
+  // Km chart: last 8 weeks, or last 6 months.
+  const bars = Array.from({ length: range === "week" ? 8 : 6 }, (_, i) => {
+    const s = range === "week" ? addDays(chartStart, i * 7) : addMonths(chartStart, i);
+    const e = range === "week" ? addDays(s, 6) : addDays(addMonths(s, 1), -1);
+    const inBar = acts.filter((a) => a.day >= s && a.day <= e && a.source === "strava" && a.kind === "run");
+    return {
+      start: s,
+      meters: inBar.reduce((t, a) => t + a.distance_m, 0),
+      label: range === "week" ? label(s, { day: "numeric", month: "numeric" }) : label(s, { month: "short" }),
+    };
   });
-  const maxM = Math.max(...weeks.map((w) => w.meters), 1);
+  const maxM = Math.max(...bars.map((w) => w.meters), 1);
 
   const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hour12: false, timeZone: TZ }).format(new Date()));
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  const thisName = range === "week" ? "this week" : "this month";
+  const compareNote =
+    prevUpTo === prevEnd
+      ? `Compared with all of ${prevName}`
+      : `Compared with ${prevName} up to ${label(prevUpTo, { weekday: range === "week" ? "long" : undefined, day: "numeric", month: "short" })}`;
 
   return (
     <Shell title={greeting} subtitle={label(day, { weekday: "long", day: "numeric", month: "long" })}>
@@ -57,54 +118,81 @@ export default async function Home() {
       )}
 
 
+      <div className="mb-2 grid grid-cols-2 rounded-xl bg-zinc-900 p-1 text-sm font-medium">
+        {(["week", "month"] as const).map((r) => (
+          <Link
+            key={r}
+            href={r === "week" ? "/" : "/?range=month"}
+            replace
+            className={`rounded-lg py-2 text-center ${range === r ? "bg-zinc-700 text-zinc-50" : "text-zinc-400"}`}
+          >
+            {r === "week" ? "This week" : "This month"}
+          </Link>
+        ))}
+      </div>
+      <p className="mb-3 text-center text-xs text-zinc-500">{compareNote}</p>
+
       <section className="mb-4 grid grid-cols-2 gap-3">
         <div className="card col-span-2">
           <div className="flex items-end justify-between">
             <div>
-              <p className="label">Running this week</p>
+              <p className="label">Running {thisName}</p>
               <p className="mt-1 text-4xl font-bold tabular-nums">
-                {km(runKm * 1000)}
+                {km(now.runKm * 1000)}
                 <span className="ml-1 text-xl font-semibold text-zinc-400">{target > 0 ? `of ${Math.round(target * 10) / 10} km` : "km"}</span>
               </p>
+              <Delta now={now.runKm} before={before.runKm} unit="km" decimals={1} prev={prevName} />
             </div>
             <p className="pb-1 text-right text-sm text-zinc-400">
-              {runs.length} {runs.length === 1 ? "run" : "runs"}
+              {now.runs} {now.runs === 1 ? "run" : "runs"}
               <br />
-              {duration(runs.reduce((t, a) => t + a.moving_s, 0))}
+              {duration(now.runTime)}
             </p>
           </div>
           {target > 0 && (
             <>
               <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-zinc-800">
-                <div className="h-full rounded-full bg-lime-400" style={{ width: `${Math.min((runKm / target) * 100, 100)}%` }} />
+                <div className="h-full rounded-full bg-lime-400" style={{ width: `${Math.min((now.runKm / target) * 100, 100)}%` }} />
               </div>
               <p className="mt-1.5 text-xs text-zinc-500">
-                {runKm >= target ? "Target hit." : `${(Math.round((target - runKm) * 10) / 10).toFixed(1)} km to go`} · {targetFrom}
+                {now.runKm >= target ? "Target hit." : `${(Math.round((target - now.runKm) * 10) / 10).toFixed(1)} km to go`} · {targetFrom}
               </p>
             </>
           )}
         </div>
-        <Stat label="Cardio time" value={duration(cardio.reduce((t, a) => t + a.moving_s, 0))} sub="all cardio" />
-        <Stat label="Lifts" value={String(lifts.length)} sub={lifts.length === 1 ? "session" : "sessions"} />
-        <Stat label="Plan" value={planned.length ? `${doneCount}/${planned.length}` : "None"} sub="done this week" />
-        <Stat label="Active days" value={String(new Set(week.map((a) => a.day)).size)} sub="of 7" />
+        <Stat label="Cardio time" value={duration(now.cardioTime)} sub="all cardio">
+          <Delta now={now.cardioTime / 60} before={before.cardioTime / 60} unit="min" prev={prevName} />
+        </Stat>
+        <Stat label="Lifts" value={String(now.lifts)} sub={now.lifts === 1 ? "session" : "sessions"}>
+          <Delta now={now.lifts} before={before.lifts} prev={prevName} />
+        </Stat>
+        <PlanTile
+          value={current.length ? `${now.planDone}/${current.length}` : "None"}
+          sub={`done ${thisName}`}
+          delta={<Delta now={now.planDone} before={before.planDone} unit="done" prev={prevName} />}
+          remaining={remaining}
+          periodName={thisName}
+        />
+        <Stat label="Active days" value={String(now.activeDays)} sub={`of ${periodDays}`}>
+          <Delta now={now.activeDays} before={before.activeDays} prev={prevName} />
+        </Stat>
       </section>
 
       <section className="card mb-4">
-        <h2 className="label mb-4">Km run, last 8 weeks</h2>
+        <h2 className="label mb-4">Km run, last {range === "week" ? "8 weeks" : "6 months"}</h2>
         <div className="flex h-32 items-end gap-2">
-          {weeks.map((w, i) => (
+          {bars.map((w, i) => (
             <div key={w.start} className="flex h-full flex-1 flex-col items-center justify-end gap-1.5">
               <span className="text-[10px] text-zinc-500">{w.meters ? Math.round(w.meters / 1000) : ""}</span>
               <div
-                className={`w-full rounded-md ${i === 7 ? "bg-lime-400" : "bg-zinc-700"}`}
+                className={`w-full rounded-md ${i === bars.length - 1 ? "bg-lime-400" : "bg-zinc-700"}`}
                 style={{ height: `${Math.max((w.meters / maxM) * 100, 3)}%` }}
               />
-              <span className="text-[10px] text-zinc-500">{label(w.start, { day: "numeric", month: "numeric" })}</span>
+              <span className="text-[10px] text-zinc-500">{w.label}</span>
             </div>
           ))}
         </div>
-        <p className="mt-2 text-right text-[10px] text-zinc-500">km per week</p>
+        <p className="mt-2 text-right text-[10px] text-zinc-500">km per {range}</p>
       </section>
 
       <section className="card">
@@ -121,12 +209,21 @@ export default async function Home() {
   );
 }
 
-function Stat({ label, value, sub }: { label: string; value: string; sub: string }) {
+function Stat({ label, value, sub, children }: { label: string; value: string; sub: string; children?: React.ReactNode }) {
   return (
     <div className="card">
       <p className="label">{label}</p>
       <p className="mt-1 text-2xl font-bold tabular-nums">{value}</p>
       <p className="text-sm text-zinc-400">{sub}</p>
+      {children}
     </div>
   );
+}
+
+/** "▲ 4.2 km vs last week" */
+function Delta({ now, before, unit = "", decimals = 0, prev }: { now: number; before: number; unit?: string; decimals?: number; prev: string }) {
+  const f = 10 ** decimals;
+  const d = Math.round((now - before) * f) / f;
+  const text = d === 0 ? `Same as ${prev}` : `${d > 0 ? "▲" : "▼"} ${Math.abs(d).toFixed(decimals)}${unit ? ` ${unit}` : ""} vs ${prev}`;
+  return <p className={`mt-1 text-xs tabular-nums ${d > 0 ? "text-lime-400" : "text-zinc-500"}`}>{text}</p>;
 }
