@@ -1,10 +1,10 @@
 import Link from "next/link";
 import Shell from "@/components/Shell";
 import ActivityRow from "@/components/ActivityRow";
-import PlanTile, { type RemainingItem } from "@/components/PlanTile";
+import SheetTile from "@/components/SheetTile";
 import { activitiesBetween, isDone, plannedBetween, type Activity, type Planned } from "@/lib/data";
 import { TZ, addDays, addMonths, diffDays, duration, label, monthStart, today, weekStart } from "@/lib/dates";
-import { km } from "@/lib/sports";
+import { kindInfo, km } from "@/lib/sports";
 import { stravaConfigured, stravaConnected, syncIfStale } from "@/lib/strava";
 import { getSetting } from "@/lib/db";
 import { plannedKm } from "@/lib/running";
@@ -61,7 +61,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const targetFrom = targetSetting ? (range === "week" ? "your target" : "your weekly target × weeks") : "planned";
 
   const homeHref = range === "week" ? "/" : "/?range=month";
-  const remaining: RemainingItem[] = current
+  const remaining = current
     .filter((p) => !isDone(p, periodActs))
     .map((p) => {
       const back = `back=${encodeURIComponent(homeHref)}`;
@@ -81,6 +81,19 @@ export default async function Home({ searchParams }: PageProps<"/">) {
         missed: p.day < day,
       };
     });
+
+  // Cardio this period, newest first, with a total per type (Run, Ride, Workout...).
+  const cardioActs = periodActs.filter((a) => a.source === "strava" && a.kind !== "strength");
+  const cardioTypes = Object.values(
+    cardioActs.reduce<Record<string, { name: string; dot: string; count: number; meters: number; seconds: number }>>((acc, a) => {
+      const name = a.kind === "other" ? a.sport.replace(/([a-z])([A-Z])/g, "$1 $2") : kindInfo(a.kind).label;
+      const t = (acc[name] ??= { name, dot: kindInfo(a.kind).dot, count: 0, meters: 0, seconds: 0 });
+      t.count += 1;
+      t.meters += a.distance_m;
+      t.seconds += a.moving_s;
+      return acc;
+    }, {}),
+  ).sort((x, y) => y.seconds - x.seconds);
 
   // Km chart: last 8 weeks, or last 6 months.
   const bars = Array.from({ length: range === "week" ? 8 : 6 }, (_, i) => {
@@ -160,19 +173,60 @@ export default async function Home({ searchParams }: PageProps<"/">) {
             </>
           )}
         </div>
-        <Stat label="Cardio time" value={duration(now.cardioTime)} sub="all cardio">
-          <Delta now={now.cardioTime / 60} before={before.cardioTime / 60} unit="min" prev={prevName} />
-        </Stat>
+        <SheetTile
+          label="Cardio time"
+          value={duration(now.cardioTime)}
+          sub="all cardio"
+          delta={<Delta now={now.cardioTime / 60} before={before.cardioTime / 60} unit="min" prev={prevName} />}
+          title={`Cardio ${thisName}`}
+        >
+          {cardioActs.length === 0 ? (
+            <p className="py-4 text-zinc-400">No cardio yet {thisName}.</p>
+          ) : (
+            <>
+              <p className="text-sm text-zinc-400">
+                {duration(now.cardioTime)} in {cardioActs.length} {cardioActs.length === 1 ? "session" : "sessions"}
+                {now.cardioTime !== before.cardioTime && ` · ${duration(Math.abs(now.cardioTime - before.cardioTime))} ${now.cardioTime > before.cardioTime ? "more" : "less"} than ${prevName}`}
+              </p>
+              <ul className="mt-3 space-y-2">
+                {cardioTypes.map((t) => (
+                  <li key={t.name} className="flex items-center gap-3 rounded-xl bg-white/5 px-3 py-2.5">
+                    <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${t.dot}`} />
+                    <span className="flex-1 font-medium">
+                      {t.name} <span className="text-sm font-normal text-zinc-400">× {t.count}</span>
+                    </span>
+                    <span className="text-sm tabular-nums text-zinc-300">
+                      {[t.meters > 0 ? `${km(t.meters)} km` : "", duration(t.seconds)].filter(Boolean).join(" · ")}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <p className="label mb-1 mt-4">Sessions</p>
+              <div className="divide-y divide-white/5">
+                {cardioActs.map((a) => <ActivityRow key={a.id} a={a} />)}
+              </div>
+            </>
+          )}
+        </SheetTile>
         <Stat label="Lifts" value={String(now.lifts)} sub={now.lifts === 1 ? "session" : "sessions"}>
           <Delta now={now.lifts} before={before.lifts} prev={prevName} />
         </Stat>
-        <PlanTile
+        <SheetTile
+          label="Plan"
           value={current.length ? `${now.planDone}/${current.length}` : "None"}
           sub={`done ${thisName}`}
           delta={<Delta now={now.planDone} before={before.planDone} unit="done" prev={prevName} />}
-          remaining={remaining}
-          periodName={thisName}
-        />
+          title={`Left ${thisName}`}
+        >
+          {remaining.length === 0 ? (
+            <p className="py-4 text-zinc-400">Nothing left. All done 🎉</p>
+          ) : (
+            <>
+              <PlanGroup title="Coming up" items={remaining.filter((r) => !r.missed)} />
+              <PlanGroup title="Not done yet" items={remaining.filter((r) => r.missed)} />
+            </>
+          )}
+        </SheetTile>
         <Stat label="Active days" value={String(now.activeDays)} sub={`of ${periodDays}`}>
           <Delta now={now.activeDays} before={before.activeDays} prev={prevName} />
         </Stat>
@@ -226,4 +280,29 @@ function Delta({ now, before, unit = "", decimals = 0, prev }: { now: number; be
   const d = Math.round((now - before) * f) / f;
   const text = d === 0 ? `Same as ${prev}` : `${d > 0 ? "▲" : "▼"} ${Math.abs(d).toFixed(decimals)}${unit ? ` ${unit}` : ""} vs ${prev}`;
   return <p className={`mt-1 text-xs tabular-nums ${d > 0 ? "text-lime-400" : "text-zinc-500"}`}>{text}</p>;
+}
+
+type PlanItem = { id: number; dayLabel: string; kind: string; title: string; detail: string; href: string };
+
+function PlanGroup({ title, items }: { title: string; items: PlanItem[] }) {
+  if (!items.length) return null;
+  return (
+    <div className="mt-3">
+      <p className="label mb-1">{title}</p>
+      <ul className="divide-y divide-white/5">
+        {items.map((r) => (
+          <li key={r.id}>
+            <Link href={r.href} className="flex items-center gap-3 py-3 active:opacity-70">
+              <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${kindInfo(r.kind).dot}`} />
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-medium">{r.title}</p>
+                {r.detail && <p className="truncate text-sm text-zinc-400">{r.detail}</p>}
+              </div>
+              <span className={`shrink-0 text-xs ${title === "Not done yet" ? "text-rose-400/80" : "text-zinc-500"}`}>{r.dayLabel}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
