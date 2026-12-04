@@ -25,6 +25,7 @@ function totals(acts: Activity[], planned: Planned[], from: string, upTo: string
     lifts: inRange.filter((a) => a.kind === "strength").length,
     activeDays: new Set(inRange.map((a) => a.day)).size,
     planDone: plan.filter((p) => isDone(p, inRange)).length,
+    planTotal: plan.length,
   };
 }
 
@@ -34,12 +35,11 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const range: Range = sp.range === "month" ? "month" : "week";
   const day = today();
 
-  // This period and the one before it, up to the same point.
+  // This period, and the whole of the one before it for comparison.
   const start = range === "week" ? weekStart(day) : monthStart(day);
   const end = range === "week" ? addDays(start, 6) : addDays(addMonths(start, 1), -1);
   const prevStart = range === "week" ? addDays(start, -7) : addMonths(start, -1);
   const prevEnd = addDays(start, -1);
-  const prevUpTo = [addDays(prevStart, diffDays(start, day)), prevEnd].sort()[0];
   const periodDays = diffDays(start, end) + 1;
   const prevName = range === "week" ? "last week" : "last month";
 
@@ -52,7 +52,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   ]);
 
   const now = totals(acts, planned, start, end);
-  const before = totals(acts, planned, prevStart, prevUpTo);
+  const before = totals(acts, planned, prevStart, prevEnd);
   const current = planned.filter((p) => p.day >= start);
   const periodActs = acts.filter((a) => a.day >= start && a.day <= end);
 
@@ -111,10 +111,6 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hour12: false, timeZone: TZ }).format(new Date()));
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   const thisName = range === "week" ? "this week" : "this month";
-  const compareNote =
-    prevUpTo === prevEnd
-      ? `Compared with all of ${prevName}`
-      : `Compared with ${prevName} up to ${label(prevUpTo, { weekday: range === "week" ? "long" : undefined, day: "numeric", month: "short" })}`;
 
   return (
     <Shell title={greeting} subtitle={label(day, { weekday: "long", day: "numeric", month: "long" })}>
@@ -131,7 +127,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
       )}
 
 
-      <div className="mb-2 grid grid-cols-2 rounded-xl bg-zinc-900 p-1 text-sm font-medium">
+      <div className="mb-4 grid grid-cols-2 rounded-xl bg-zinc-900 p-1 text-sm font-medium">
         {(["week", "month"] as const).map((r) => (
           <Link
             key={r}
@@ -143,7 +139,6 @@ export default async function Home({ searchParams }: PageProps<"/">) {
           </Link>
         ))}
       </div>
-      <p className="mb-3 text-center text-xs text-zinc-500">{compareNote}</p>
 
       <section className="mb-4 grid grid-cols-2 gap-3">
         <div className="card col-span-2">
@@ -154,7 +149,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
                 {km(now.runKm * 1000)}
                 <span className="ml-1 text-xl font-semibold text-zinc-400">{target > 0 ? `of ${Math.round(target * 10) / 10} km` : "km"}</span>
               </p>
-              <Delta now={now.runKm} before={before.runKm} unit="km" decimals={1} prev={prevName} />
+              <Prev name={prevName}>{km(before.runKm * 1000)} km</Prev>
             </div>
             <p className="pb-1 text-right text-sm text-zinc-400">
               {now.runs} {now.runs === 1 ? "run" : "runs"}
@@ -177,7 +172,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
           label="Cardio time"
           value={duration(now.cardioTime)}
           sub="all cardio"
-          delta={<Delta now={now.cardioTime / 60} before={before.cardioTime / 60} unit="min" prev={prevName} />}
+          delta={<Prev name={prevName}>{duration(before.cardioTime)}</Prev>}
           title={`Cardio ${thisName}`}
         >
           {cardioActs.length === 0 ? (
@@ -186,7 +181,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
             <>
               <p className="text-sm text-zinc-400">
                 {duration(now.cardioTime)} in {cardioActs.length} {cardioActs.length === 1 ? "session" : "sessions"}
-                {now.cardioTime !== before.cardioTime && ` · ${duration(Math.abs(now.cardioTime - before.cardioTime))} ${now.cardioTime > before.cardioTime ? "more" : "less"} than ${prevName}`}
+                {` · ${duration(before.cardioTime)} ${prevName}`}
               </p>
               <ul className="mt-3 space-y-2">
                 {cardioTypes.map((t) => (
@@ -209,13 +204,13 @@ export default async function Home({ searchParams }: PageProps<"/">) {
           )}
         </SheetTile>
         <Stat label="Lifts" value={String(now.lifts)} sub={now.lifts === 1 ? "session" : "sessions"}>
-          <Delta now={now.lifts} before={before.lifts} prev={prevName} />
+          <Prev name={prevName}>{before.lifts}</Prev>
         </Stat>
         <SheetTile
           label="Plan"
           value={current.length ? `${now.planDone}/${current.length}` : "None"}
           sub={`done ${thisName}`}
-          delta={<Delta now={now.planDone} before={before.planDone} unit="done" prev={prevName} />}
+          delta={<Prev name={prevName}>{before.planTotal ? `${before.planDone}/${before.planTotal}` : "none"}</Prev>}
           title={`Left ${thisName}`}
         >
           {remaining.length === 0 ? (
@@ -228,7 +223,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
           )}
         </SheetTile>
         <Stat label="Active days" value={String(now.activeDays)} sub={`of ${periodDays}`}>
-          <Delta now={now.activeDays} before={before.activeDays} prev={prevName} />
+          <Prev name={prevName}>{before.activeDays}</Prev>
         </Stat>
       </section>
 
@@ -274,12 +269,13 @@ function Stat({ label, value, sub, children }: { label: string; value: string; s
   );
 }
 
-/** "▲ 4.2 km vs last week" */
-function Delta({ now, before, unit = "", decimals = 0, prev }: { now: number; before: number; unit?: string; decimals?: number; prev: string }) {
-  const f = 10 ** decimals;
-  const d = Math.round((now - before) * f) / f;
-  const text = d === 0 ? `Same as ${prev}` : `${d > 0 ? "▲" : "▼"} ${Math.abs(d).toFixed(decimals)}${unit ? ` ${unit}` : ""} vs ${prev}`;
-  return <p className={`mt-1 text-xs tabular-nums ${d > 0 ? "text-lime-400" : "text-zinc-500"}`}>{text}</p>;
+/** "Last week: 32 km" — the whole of the previous week (or month). */
+function Prev({ name, children }: { name: string; children: React.ReactNode }) {
+  return (
+    <p className="mt-1 text-xs tabular-nums text-zinc-500">
+      {name[0].toUpperCase() + name.slice(1)}: <span className="text-zinc-300">{children}</span>
+    </p>
+  );
 }
 
 type PlanItem = { id: number; dayLabel: string; kind: string; title: string; detail: string; href: string };
