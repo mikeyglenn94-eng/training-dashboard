@@ -22,6 +22,7 @@ export default function CoachBubble() {
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [box, setBox] = useState<{ top: number; height: number } | null>(null);
+  const [expanded, setExpanded] = useState(false);
   const end = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const router = useRouter();
@@ -38,29 +39,30 @@ export default function CoachBubble() {
       .catch(() => setLines([]));
   }, [open, lines]);
 
-  // Fit the panel above the phone keyboard; stop the page behind from scrolling.
+  // Half-height panel at the bottom (or nearly full when expanded), kept above the phone keyboard.
+  // The page above stays usable, and gets extra room at the bottom so nothing hides under the panel.
   useEffect(() => {
     if (!open) return;
     const vv = window.visualViewport;
     const fit = () => {
-      const h = vv?.height ?? window.innerHeight;
-      const top = (vv?.offsetTop ?? 0) + Math.min(56, h * 0.08);
-      setBox({ top, height: h - Math.min(56, h * 0.08) });
+      const vh = vv?.height ?? window.innerHeight;
+      const full = vh - 48;
+      const height = Math.round(expanded ? full : Math.min(full, Math.max(300, window.innerHeight * 0.5)));
+      setBox({ top: (vv?.offsetTop ?? 0) + vh - height, height });
+      document.body.style.paddingBottom = `${height}px`;
     };
     fit();
     vv?.addEventListener("resize", fit);
     vv?.addEventListener("scroll", fit);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     window.addEventListener("keydown", onKey);
     return () => {
       vv?.removeEventListener("resize", fit);
       vv?.removeEventListener("scroll", fit);
-      document.body.style.overflow = prev;
+      document.body.style.paddingBottom = "";
       window.removeEventListener("keydown", onKey);
     };
-  }, [open]);
+  }, [open, expanded]);
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
@@ -141,15 +143,23 @@ export default function CoachBubble() {
     );
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60" onClick={() => setOpen(false)}>
+    <div className="pointer-events-none fixed inset-0 z-50">
       <div
-        onClick={(e) => e.stopPropagation()}
-        className="absolute inset-x-0 mx-auto flex max-w-lg flex-col rounded-t-3xl border-t border-white/10 bg-zinc-950"
-        style={box ? { top: box.top, height: box.height } : { top: "8vh", bottom: 0 }}
+        className="pointer-events-auto absolute inset-x-0 mx-auto flex max-w-lg flex-col rounded-t-3xl border-t border-white/15 bg-zinc-950 shadow-[0_-12px_40px_rgba(0,0,0,0.6)]"
+        style={box ? { top: box.top, height: box.height } : { top: "50vh", bottom: 0 }}
       >
-        <div className="flex items-center justify-between border-b border-white/5 px-4 py-3">
-          <h2 className="text-lg font-semibold">Coach</h2>
+        <div className="flex items-center justify-between border-b border-white/5 px-4 py-2.5">
+          <h2 className="text-base font-semibold">Coach</h2>
           <div className="flex items-center gap-3">
+            <button
+              onClick={() => setExpanded((x) => !x)}
+              className="px-1 text-zinc-400 active:text-zinc-200"
+              aria-label={expanded ? "Make chat smaller" : "Make chat bigger"}
+            >
+              <svg viewBox="0 0 24 24" className={`h-5 w-5 transition ${expanded ? "rotate-180" : ""}`} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+                <path d="M6 15l6-6 6 6" />
+              </svg>
+            </button>
             {!!lines?.length && (
               <button onClick={reset} className="text-sm text-zinc-400 active:text-zinc-200">
                 New chat
