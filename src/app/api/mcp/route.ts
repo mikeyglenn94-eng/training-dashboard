@@ -2,17 +2,22 @@ import { NextResponse, type NextRequest } from "next/server";
 import { safeEqual } from "@/lib/auth";
 import { handleRpc } from "@/lib/mcp";
 
-// The Claude connector (MCP over Streamable HTTP, stateless). Protected by MCP_KEY,
-// which Claude sends as "Authorization: Bearer <key>". Not behind the password cookie (see proxy.ts).
+// The Claude connector (MCP over Streamable HTTP, stateless). Protected by MCP_KEY, sent either as
+// "Authorization: Bearer <key>" or in the address (/api/mcp/<key>, see [key]/route.ts) for Claude's
+// "No sign-in" option. Not behind the password cookie (see proxy.ts).
 
-function authorised(req: NextRequest) {
+export function authorised(req: NextRequest, pathKey?: string) {
   const key = process.env.MCP_KEY;
-  const sent = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
+  const sent = pathKey ?? req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
   return !!key && key.length >= 24 && !!sent && safeEqual(sent, key);
 }
 
 export async function POST(req: NextRequest) {
-  if (!authorised(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  return answer(req);
+}
+
+export async function answer(req: NextRequest, pathKey?: string) {
+  if (!authorised(req, pathKey)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   let body: unknown;
   try {
     body = await req.json();
