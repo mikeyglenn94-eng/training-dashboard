@@ -231,3 +231,9 @@ export async function disconnectStrava() {
   await sql("DELETE FROM settings WHERE key LIKE 'strava_%'");
   revalidatePath("/", "layout");
 }
+
+export async function saveGoalsAction(goals: string[]) {
+  const { saveGoals } = await import("@/lib/insights");
+  await saveGoals(Array.isArray(goals) ? goals.map(String) : []);
+  revalidatePath("/progress");
+}

@@ -1,4 +1,7 @@
+import { Suspense } from "react";
 import Nav from "./Nav";
+import CoachBubble from "./CoachChat";
+import { coachReady } from "@/lib/coach";
 
 export default function Shell({
   title,
@@ -24,6 +27,11 @@ export default function Shell({
         {children}
       </main>
       <Nav />
+      {coachReady() && (
+        <Suspense fallback={null}>
+          <CoachBubble />
+        </Suspense>
+      )}
     </>
   );
 }

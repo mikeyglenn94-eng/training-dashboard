@@ -1,28 +1,70 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import Formatted from "./Formatted";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 type Line = { role: "user" | "assistant"; text: string };
 
 const SUGGESTIONS = [
   "What's left this week?",
-  "How did this week go?",
-  "Here's my coach's plan for next week:",
-  "What did I bench last time?",
+  "Move this to tomorrow",
+  "Log my sets: ",
+  "Here's my coach's plan for next week:\n",
 ];
 
-export default function CoachChat({ initial }: { initial: Line[] }) {
-  const [lines, setLines] = useState<Line[]>(initial);
+/** Floating chat button on every page; opens the Coach chat over the current screen. */
+export default function CoachBubble() {
+  const [open, setOpen] = useState(false);
+  const [lines, setLines] = useState<Line[] | null>(null);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
+  const [box, setBox] = useState<{ top: number; height: number } | null>(null);
   const end = useRef<HTMLDivElement>(null);
-  const box = useRef<HTMLTextAreaElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const router = useRouter();
+  const path = usePathname();
+  const search = useSearchParams();
+  const page = path + (search.size ? `?${search}` : "");
+
+  // Load the conversation the first time the panel opens.
+  useEffect(() => {
+    if (!open || lines) return;
+    fetch("/api/coach")
+      .then((r) => r.json())
+      .then((d) => setLines(d.lines ?? []))
+      .catch(() => setLines([]));
+  }, [open, lines]);
+
+  // Fit the panel above the phone keyboard; stop the page behind from scrolling.
+  useEffect(() => {
+    if (!open) return;
+    const vv = window.visualViewport;
+    const fit = () => {
+      const h = vv?.height ?? window.innerHeight;
+      const top = (vv?.offsetTop ?? 0) + Math.min(56, h * 0.08);
+      setBox({ top, height: h - Math.min(56, h * 0.08) });
+    };
+    fit();
+    vv?.addEventListener("resize", fit);
+    vv?.addEventListener("scroll", fit);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      vv?.removeEventListener("resize", fit);
+      vv?.removeEventListener("scroll", fit);
+      document.body.style.overflow = prev;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
-  }, [lines, status]);
+  }, [lines, status, open]);
 
   async function send(text: string) {
     text = text.trim();
@@ -31,19 +73,19 @@ export default function CoachChat({ initial }: { initial: Line[] }) {
     setError("");
     setStatus("Thinking");
     setDraft("");
-    setLines((l) => [...l, { role: "user", text }, { role: "assistant", text: "" }]);
-    const add = (v: string) =>
+    setLines((l) => [...(l ?? []), { role: "user", text }, { role: "assistant", text: "" }]);
+    const editLast = (fn: (t: string) => string) =>
       setLines((l) => {
-        const copy = l.slice();
+        const copy = (l ?? []).slice();
         const last = copy[copy.length - 1];
-        copy[copy.length - 1] = { ...last, text: last.text + v };
+        copy[copy.length - 1] = { ...last, text: fn(last.text) };
         return copy;
       });
     try {
       const res = await fetch("/api/coach", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text, page }),
       });
       if (!res.ok || !res.body) throw new Error((await res.json().catch(() => null))?.error ?? "Couldn't reach the coach.");
       const reader = res.body.getReader();
@@ -59,17 +101,13 @@ export default function CoachChat({ initial }: { initial: Line[] }) {
           buf = buf.slice(nl + 1);
           if (ev.t === "text") {
             setStatus("");
-            add(ev.v);
+            editLast((t) => t + ev.v);
           } else if (ev.t === "tool") {
             setStatus(ev.v);
-            // Keep text that comes after a tool on a new paragraph.
-            setLines((l) => {
-              const copy = l.slice();
-              const last = copy[copy.length - 1];
-              if (last.text && !last.text.endsWith("\n\n")) copy[copy.length - 1] = { ...last, text: last.text + "\n\n" };
-              return copy;
-            });
-          } else if (ev.t === "error") setError(ev.v);
+            // Text after a tool starts a new paragraph.
+            editLast((t) => (t && !t.endsWith("\n\n") ? t + "\n\n" : t));
+          } else if (ev.t === "changed") router.refresh(); // show the change on the page behind
+          else if (ev.t === "error") setError(ev.v);
         }
       }
     } catch (e) {
@@ -77,118 +115,115 @@ export default function CoachChat({ initial }: { initial: Line[] }) {
     } finally {
       setBusy(false);
       setStatus("");
-      setLines((l) => l.filter((x, i) => !(i === l.length - 1 && x.role === "assistant" && !x.text.trim())));
-      box.current?.focus();
+      setLines((l) => (l ?? []).filter((x, i, all) => !(i === all.length - 1 && x.role === "assistant" && !x.text.trim())));
     }
   }
 
   async function reset() {
-    if (busy || !confirm("Start a new chat? The current one will be cleared from this screen.")) return;
+    if (busy || !confirm("Start a new chat?")) return;
     await fetch("/api/coach", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reset: true }) });
     setLines([]);
     setError("");
   }
 
+  if (!open)
+    return (
+      <button
+        onClick={() => setOpen(true)}
+        aria-label="Open coach chat"
+        className="fixed right-4 z-30 flex h-12 w-12 items-center justify-center rounded-full bg-lime-400 text-zinc-950 shadow-lg shadow-black/40 active:scale-95"
+        style={{ bottom: "calc(76px + env(safe-area-inset-bottom))" }}
+      >
+        <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-5 4V6a1 1 0 0 1 1-1z" />
+        </svg>
+      </button>
+    );
+
   return (
-    <div className="pb-24">
-      <div className="mb-3 flex justify-end">
-        {lines.length > 0 && (
-          <button onClick={reset} className="text-sm text-zinc-400 active:text-zinc-200">
-            New chat
-          </button>
-        )}
-      </div>
-
-      {lines.length === 0 && (
-        <div className="space-y-2">
-          <p className="mb-3 text-zinc-400">Ask about your training, change your plan, log sets, or send workouts to your watch.</p>
-          {SUGGESTIONS.map((s) => (
-            <button
-              key={s}
-              onClick={() => (s.endsWith(":") ? (setDraft(s + "\n"), box.current?.focus()) : send(s))}
-              className="block w-full rounded-xl border border-white/10 px-4 py-3 text-left text-zinc-200 active:bg-white/5"
-            >
-              {s}
+    <div className="fixed inset-0 z-50 bg-black/60" onClick={() => setOpen(false)}>
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="absolute inset-x-0 mx-auto flex max-w-lg flex-col rounded-t-3xl border-t border-white/10 bg-zinc-950"
+        style={box ? { top: box.top, height: box.height } : { top: "8vh", bottom: 0 }}
+      >
+        <div className="flex items-center justify-between border-b border-white/5 px-4 py-3">
+          <h2 className="text-lg font-semibold">Coach</h2>
+          <div className="flex items-center gap-3">
+            {!!lines?.length && (
+              <button onClick={reset} className="text-sm text-zinc-400 active:text-zinc-200">
+                New chat
+              </button>
+            )}
+            <button onClick={() => setOpen(false)} className="px-1 text-2xl leading-none text-zinc-500" aria-label="Close">
+              ×
             </button>
-          ))}
+          </div>
         </div>
-      )}
 
-      <div className="space-y-3">
-        {lines.map((l, i) =>
-          l.role === "user" ? (
-            <div key={i} className="ml-10 whitespace-pre-wrap rounded-2xl rounded-br-md bg-lime-400 px-4 py-2.5 text-zinc-950">
-              {l.text}
+        <div className="flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3">
+          {lines === null ? (
+            <p className="text-zinc-500">Loading…</p>
+          ) : lines.length === 0 ? (
+            <div className="space-y-2">
+              <p className="mb-3 text-zinc-400">Quick admin: move or change sessions, log sets, load a plan. It knows which screen you&apos;re on.</p>
+              {SUGGESTIONS.map((s) => (
+                <button
+                  key={s}
+                  onClick={() => (s.endsWith(" ") || s.endsWith("\n") ? (setDraft(s), input.current?.focus()) : send(s))}
+                  className="block w-full rounded-xl border border-white/10 px-4 py-3 text-left text-zinc-200 active:bg-white/5"
+                >
+                  {s.trim()}
+                </button>
+              ))}
             </div>
           ) : (
-            <div key={i} className="mr-6 rounded-2xl rounded-bl-md bg-zinc-900 px-4 py-2.5 text-zinc-100">
-              <Formatted text={l.text} />
-            </div>
-          ),
-        )}
-        {status && <p className="animate-pulse text-sm text-zinc-400">{status}…</p>}
-        {error && <p className="text-sm text-rose-400">{error}</p>}
-        <div ref={end} />
-      </div>
-
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          send(draft);
-        }}
-        className="fixed inset-x-0 z-30 border-t border-white/5 bg-zinc-950/95 px-3 py-2 backdrop-blur"
-        style={{ bottom: "calc(62px + env(safe-area-inset-bottom))" }}
-      >
-        <div className="mx-auto flex max-w-lg items-end gap-2">
-          <textarea
-            ref={box}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && window.matchMedia("(pointer: fine)").matches) {
-                e.preventDefault();
-                send(draft);
-              }
-            }}
-            rows={Math.min(5, Math.max(1, draft.split("\n").length))}
-            placeholder="Message your coach"
-            className="input max-h-40 flex-1 resize-none py-2.5"
-            maxLength={8000}
-          />
-          <button disabled={busy || !draft.trim()} className="btn-primary px-4 py-2.5 disabled:opacity-40" aria-label="Send">
-            ↑
-          </button>
+            lines.map((l, i) =>
+              l.role === "user" ? (
+                <div key={i} className="ml-10 whitespace-pre-wrap rounded-2xl rounded-br-md bg-lime-400 px-4 py-2.5 text-zinc-950">
+                  {l.text}
+                </div>
+              ) : (
+                <div key={i} className="mr-6 rounded-2xl rounded-bl-md bg-zinc-900 px-4 py-2.5 text-zinc-100">
+                  <Formatted text={l.text} />
+                </div>
+              ),
+            )
+          )}
+          {status && <p className="animate-pulse text-sm text-zinc-400">{status}…</p>}
+          {error && <p className="text-sm text-rose-400">{error}</p>}
+          <div ref={end} />
         </div>
-      </form>
-    </div>
-  );
-}
 
-/** Light formatting for replies: paragraphs, "- " bullet lines and **bold**. */
-function Formatted({ text }: { text: string }) {
-  const bold = (s: string) =>
-    s.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
-      part.startsWith("**") && part.endsWith("**") ? <strong key={i}>{part.slice(2, -2)}</strong> : <Fragment key={i}>{part}</Fragment>,
-    );
-  return (
-    <div className="space-y-2 leading-relaxed">
-      {text
-        .trim()
-        .split(/\n{2,}/)
-        .map((para, i) => {
-          const rows = para.split("\n");
-          if (rows.every((r) => /^\s*([-•*]|\d+[.)])\s+/.test(r)))
-            return (
-              <ul key={i} className="list-disc space-y-1 pl-5">
-                {rows.map((r, j) => <li key={j}>{bold(r.replace(/^\s*([-•*]|\d+[.)])\s+/, ""))}</li>)}
-              </ul>
-            );
-          return (
-            <p key={i} className="whitespace-pre-wrap">
-              {bold(para.replace(/^#+\s*/gm, ""))}
-            </p>
-          );
-        })}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            send(draft);
+          }}
+          className="border-t border-white/5 px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]"
+        >
+          <div className="flex items-end gap-2">
+            <textarea
+              ref={input}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey && window.matchMedia("(pointer: fine)").matches) {
+                  e.preventDefault();
+                  send(draft);
+                }
+              }}
+              rows={Math.min(5, Math.max(1, draft.split("\n").length))}
+              placeholder="Message your coach"
+              className="input max-h-40 flex-1 resize-none py-2.5"
+              maxLength={8000}
+            />
+            <button disabled={busy || !draft.trim()} className="btn-primary px-4 py-2.5 disabled:opacity-40" aria-label="Send">
+              ↑
+            </button>
+          </div>
+        </form>
+      </div>
     </div>
   );
 }

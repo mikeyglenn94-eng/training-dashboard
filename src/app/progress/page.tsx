@@ -1,7 +1,12 @@
 import Link from "next/link";
 import Shell from "@/components/Shell";
-import { label } from "@/lib/dates";
+import Goals from "@/components/progress/Goals";
+import Review from "@/components/progress/Review";
+import { addDays, label, today } from "@/lib/dates";
 import { liftHistory, type Point } from "@/lib/progress";
+import { activitiesBetween } from "@/lib/data";
+import { clock, getGoals, getReview, raceEstimates } from "@/lib/insights";
+import { coachReady } from "@/lib/coach";
 
 export const metadata = { title: "Progress" };
 
@@ -9,6 +14,7 @@ export default async function Progress({ searchParams }: PageProps<"/progress">)
   const { lift } = await searchParams;
   const lifts = await liftHistory();
   const open = lifts.find((l) => l.key === lift);
+  const from = addDays(today(), -56);
 
   if (open) {
     const first = open.points[0];
@@ -46,8 +52,38 @@ export default async function Progress({ searchParams }: PageProps<"/progress">)
     );
   }
 
+  const [goals, review, recent] = await Promise.all([getGoals(), getReview(), activitiesBetween(from, today())]);
+  const estimates = raceEstimates(recent, from);
+  const stale = !!review && JSON.stringify(review.goals) !== JSON.stringify(goals);
+
   return (
-    <Shell title="Progress" subtitle="Compound lifts">
+    <Shell title="Progress" subtitle="Running, lifting and your goals">
+      <Goals goals={goals} />
+
+      <section className="card mb-3">
+        <h2 className="label mb-3">Race estimates</h2>
+        {estimates.length ? (
+          <>
+            <div className="grid grid-cols-3 gap-2 text-center">
+              {estimates.map((e) => (
+                <div key={e.name} className="rounded-xl bg-white/5 px-1 py-2.5">
+                  <p className="text-xs font-medium text-zinc-400">{e.name === "Half" ? "Half mara" : e.name}</p>
+                  <p className="text-xl font-bold tabular-nums">{clock(e.seconds)}</p>
+                </div>
+              ))}
+            </div>
+            <p className="mt-2.5 text-xs text-zinc-500">
+              From your {estimates[0].from.km} km run on {label(estimates[0].from.day, { weekday: "short", day: "numeric", month: "short" })} ({estimates[0].from.pace}). Based on training runs from the last 8 weeks, so probably a little slow; a hard effort or race will sharpen it.
+            </p>
+          </>
+        ) : (
+          <p className="text-sm text-zinc-400">Run 3 km or more (synced from Strava) to see estimates.</p>
+        )}
+      </section>
+
+      <Review initial={review?.text ?? null} at={review?.at ?? null} stale={stale} ready={coachReady()} />
+
+      <h2 className="label mb-2 mt-5">Compound lifts</h2>
       {lifts.length === 0 ? (
         <div className="card py-10 text-center text-zinc-400">Your compound lifts (squat, bench, deadlift, overhead press, weighted pull-ups, rows) appear here once you log them.</div>
       ) : (

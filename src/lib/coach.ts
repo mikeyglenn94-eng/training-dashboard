@@ -14,6 +14,7 @@ export type CoachEvent =
   | { t: "text"; v: string }
   | { t: "tool"; v: string }
   | { t: "error"; v: string }
+  | { t: "changed" }
   | { t: "done" };
 
 const MODEL = "claude-opus-5-5";
@@ -49,6 +50,36 @@ When you change his schedule or log sets, say briefly what you changed.
 Today is ${label(d, { weekday: "long", day: "numeric", month: "long", year: "numeric" })} (${d}).`;
 }
 
+const CHANGES = new Set(["add_sessions", "update_session", "delete_sessions", "log_lifting"]);
+
+/** What Mikey is looking at in the app, in words, so "this session" makes sense. */
+async function describePage(page: string): Promise<string | null> {
+  let url: URL;
+  try {
+    url = new URL(page, "http://app");
+  } catch {
+    return null;
+  }
+  const path = url.pathname;
+  const planned = path.match(/^\/(session|run)\/(\d+)/);
+  if (planned) {
+    const [p] = await sql("SELECT id, day, kind, title FROM planned WHERE id = $1", [Number(planned[2])]);
+    return p ? `the planned ${p.kind} session "${p.title}" (id ${p.id}) on ${label(p.day, { weekday: "long", day: "numeric", month: "short" })} (${p.day})` : null;
+  }
+  const lift = path.match(/^\/lifts\/(\d+)/);
+  if (lift) return `a logged lifting session (log id ${lift[1]})`;
+  if (path.startsWith("/schedule")) {
+    const view = url.searchParams.get("view") ?? "week";
+    const date = url.searchParams.get("date");
+    return `the schedule, ${view} view${date ? ` around ${date}` : ""}`;
+  }
+  if (path.startsWith("/strength")) return "the strength block planner";
+  if (path.startsWith("/progress")) return "the lift progress charts";
+  if (path.startsWith("/settings")) return "settings";
+  if (path === "/") return `the home screen (${url.searchParams.get("range") === "month" ? "this month" : "this week"})`;
+  return null;
+}
+
 /** The chat currently shown (the newest one). */
 export async function currentChat(): Promise<{ id: number; messages: Msg[] } | null> {
   const [row] = await sql("SELECT id, messages FROM coach_chats ORDER BY id DESC LIMIT 1");
@@ -77,10 +108,19 @@ export function visible(messages: Msg[]): { role: "user" | "assistant"; text: st
 }
 
 /** Send one message from Mikey and stream Claude's reply (running tools as needed). */
-export async function runCoach(text: string, emit: (e: CoachEvent) => void) {
+export async function runCoach(text: string, page: string, emit: (e: CoachEvent) => void) {
   const client = new Anthropic();
   const chat = (await currentChat()) ?? (await newChat(), (await currentChat())!);
   const messages: Msg[] = [...chat.messages, { role: "user", content: text }];
+  const where = await describePage(page).catch(() => null);
+  // Which screen this message was sent from. Kept in the history (tool results count as new user
+  // turns, so a one-turn note would vanish mid-answer); later messages carry their own note.
+  if (where)
+    messages.push({
+      role: "system",
+      content: `Mikey sent the message above while looking at ${where}. Words like "this", "here" or "this session" refer to that.`,
+    });
+  let changed = false;
   const save = () => sql("UPDATE coach_chats SET messages = $1, updated_at = now() WHERE id = $2", [messages, chat.id]);
 
   const tools: Anthropic.Beta.BetaToolUnion[] = TOOLS.map((t) => ({
@@ -136,6 +176,7 @@ export async function runCoach(text: string, emit: (e: CoachEvent) => void) {
         try {
           if (!tool) throw new Error(`Unknown tool ${b.name}`);
           const out = await tool.run((b.input ?? {}) as Record<string, unknown>);
+          if (CHANGES.has(b.name)) changed = true;
           results.push({ type: "tool_result", tool_use_id: b.id, content: JSON.stringify(out) });
         } catch (e) {
           results.push({ type: "tool_result", tool_use_id: b.id, content: e instanceof Error ? e.message : "Failed", is_error: true });
@@ -145,10 +186,11 @@ export async function runCoach(text: string, emit: (e: CoachEvent) => void) {
       await save();
     }
     await save();
+    if (changed) emit({ t: "changed" });
     emit({ t: "done" });
   } catch (e) {
     // Save what we have so far (the person's message, and any finished turns).
-    if (messages[messages.length - 1].role === "user" && typeof messages[messages.length - 1].content === "string") messages.pop();
+    if (messages.length === chat.messages.length + (where ? 2 : 1)) messages.splice(chat.messages.length);
     await save().catch(() => {});
     console.error("[coach]", e);
     const status = e instanceof Anthropic.APIError ? e.status : undefined;
