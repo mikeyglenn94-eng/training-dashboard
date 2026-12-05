@@ -19,7 +19,6 @@ Code: this folder, pushed to the private GitHub repo `training-dashboard`, branc
 - **Progress** (`src/app/progress`): compound lifts only (`isCompound` in `src/lib/progress.ts`), est. 1RM chart per lift.
 - **Settings**: Strava connect/sync, weekly running target, sign out.
 - Strava sync: on page load if older than 15 min, plus a daily Vercel cron (`vercel.json` → `/api/cron/sync`).
-
 - **Claude connector** (`src/app/api/mcp/route.ts` + `src/lib/mcp.ts`): a small MCP server (stateless Streamable HTTP, plain JSON-RPC, no SDK) so Mikey's personal Claude app (phone) can manage training by chat. Tools: get_schedule, add_sessions, update_session, delete_sessions, log_lifting, get_lift_history. Auth: `Authorization: Bearer <MCP_KEY>` (Vercel env, sensitive); excluded from the password cookie in `src/proxy.ts`. Added in claude.ai → Customize → Connectors → Add custom connector, URL `https://training-dashboard-black.vercel.app/api/mcp`, sign-in "API key", sent as Authorization: Bearer. To change the key: replace `MCP_KEY` in Vercel, redeploy, update it in the connector.
 
 ## Stack
@@ -49,7 +48,7 @@ His coach sends the week's plan (usually pasted into chat, or by email). Load it
 
 ## Ideas not built yet
 
-- Weekly report for the coach (could now also be done from the Claude connector) (km, runs vs plan, lifts), optionally drafted to Gmail.
+- Weekly report for the coach (km, runs vs plan, lifts), optionally drafted to Gmail (could also be done through the Claude connector).
 - Rest timer in the strength logger.
 - Auto-load coach plan emails each morning (needs the coach's name/email).
 - Show the pace result on the schedule card ("4:24 vs 4:22").
