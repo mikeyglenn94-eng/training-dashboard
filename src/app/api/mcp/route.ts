@@ -1,0 +1,36 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { safeEqual } from "@/lib/auth";
+import { handleRpc } from "@/lib/mcp";
+
+// The Claude connector (MCP over Streamable HTTP, stateless). Protected by MCP_KEY,
+// which Claude sends as "Authorization: Bearer <key>". Not behind the password cookie (see proxy.ts).
+
+function authorised(req: NextRequest) {
+  const key = process.env.MCP_KEY;
+  const sent = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
+  return !!key && key.length >= 24 && !!sent && safeEqual(sent, key);
+}
+
+export async function POST(req: NextRequest) {
+  if (!authorised(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, { status: 400 });
+  }
+  if (Array.isArray(body)) {
+    const replies = (await Promise.all(body.map((m) => handleRpc(m)))).filter(Boolean);
+    return replies.length ? NextResponse.json(replies) : new NextResponse(null, { status: 202 });
+  }
+  const reply = await handleRpc(body as Parameters<typeof handleRpc>[0]);
+  return reply ? NextResponse.json(reply) : new NextResponse(null, { status: 202 });
+}
+
+// No server-to-client stream or sessions: every request stands alone.
+export function GET() {
+  return new NextResponse(null, { status: 405, headers: { Allow: "POST" } });
+}
+export function DELETE() {
+  return new NextResponse(null, { status: 405, headers: { Allow: "POST" } });
+}

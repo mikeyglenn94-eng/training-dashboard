@@ -8,6 +8,7 @@ import { sql } from "@/lib/db";
 import { addDays, diffDays, isDay, weekStart } from "@/lib/dates";
 import { KINDS } from "@/lib/sports";
 import { syncStrava } from "@/lib/strava";
+import { cleanExercises, cleanSkipped } from "@/lib/clean";
 import type { Exercise } from "@/lib/data";
 
 export async function login(form: FormData) {
@@ -120,30 +121,7 @@ export async function copyLastWeek(form: FormData) {
   revalidatePath("/", "layout");
 }
 
-function cleanExercises(raw: unknown): Exercise[] {
-  if (!Array.isArray(raw)) return [];
-  const num = (v: unknown) => {
-    // Accept "87,5" as well as "87.5".
-    const n = typeof v === "number" ? v : parseFloat(String(v ?? "").replace(",", "."));
-    return Number.isFinite(n) && n >= 0 && n < 10000 ? n : null;
-  };
-  return raw
-    .map((e) => ({
-      name: String(e?.name ?? "").trim().slice(0, 80),
-      sets: (Array.isArray(e?.sets) ? e.sets : [])
-        .map((s: { weight?: unknown; reps?: unknown }) => ({ weight: num(s?.weight), reps: num(s?.reps) }))
-        .filter((s: { weight: number | null; reps: number | null }) => s.weight !== null || s.reps !== null)
-        .slice(0, 30),
-    }))
-    .filter((e) => e.name && e.sets.length)
-    .slice(0, 30);
-}
 
-/** Planned exercise names (lowercased) that were removed in the logger, so they don't come back. */
-function cleanSkipped(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return [];
-  return [...new Set(raw.map((x) => String(x ?? "").trim().toLowerCase().slice(0, 80)).filter(Boolean))].slice(0, 30);
-}
 
 function safeBack(form: FormData) {
   const v = String(form.get("back") ?? "");
