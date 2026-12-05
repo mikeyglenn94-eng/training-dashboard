@@ -1,0 +1,165 @@
+/**
+ * The in-app Coach chat: Claude with Mikey's training tools (run here, same as the connector)
+ * and, when configured, AthleteData's Garmin tools (run by Anthropic through the MCP connector).
+ * History is kept in `coach_chats` and only ever appended to (Claude's thinking blocks must be
+ * sent back unchanged).
+ */
+import Anthropic from "@anthropic-ai/sdk";
+import { sql } from "@/lib/db";
+import { INSTRUCTIONS, TOOLS } from "@/lib/mcp";
+import { label, today } from "@/lib/dates";
+
+type Msg = Anthropic.Beta.BetaMessageParam;
+export type CoachEvent =
+  | { t: "text"; v: string }
+  | { t: "tool"; v: string }
+  | { t: "error"; v: string }
+  | { t: "done" };
+
+const MODEL = "claude-opus-5-5";
+const MAX_STEPS = 12;
+const GARMIN = "athletedata";
+
+/** Friendly words shown while a tool runs. */
+const TOOL_LABELS: Record<string, string> = {
+  get_schedule: "Checking your schedule",
+  add_sessions: "Adding sessions",
+  update_session: "Updating a session",
+  delete_sessions: "Deleting sessions",
+  log_lifting: "Logging your sets",
+  get_lift_history: "Looking up your lifts",
+};
+
+export function coachReady() {
+  return !!process.env.ANTHROPIC_API_KEY;
+}
+export function garminReady() {
+  return !!(process.env.ATHLETEDATA_MCP_URL && process.env.ATHLETEDATA_TOKEN);
+}
+
+function systemPrompt() {
+  const d = today();
+  return `You are Mikey's training assistant inside his personal training app. You talk to him on his phone, often at the gym.
+Keep replies short and plain: a few sentences or a short list. No tables or headings. Use kg and km.
+
+${INSTRUCTIONS}
+${garminReady() ? `You can also reach his Garmin through the ${GARMIN} tools (activities, health data, and sending workouts to his watch). Before sending anything to his watch or deleting anything, say what you're about to do in one line unless he clearly asked for exactly that.` : "Garmin isn't connected in this chat yet; if he asks for watch things, say it needs setting up."}
+When you change his schedule or log sets, say briefly what you changed.
+
+Today is ${label(d, { weekday: "long", day: "numeric", month: "long", year: "numeric" })} (${d}).`;
+}
+
+/** The chat currently shown (the newest one). */
+export async function currentChat(): Promise<{ id: number; messages: Msg[] } | null> {
+  const [row] = await sql("SELECT id, messages FROM coach_chats ORDER BY id DESC LIMIT 1");
+  if (!row) return null;
+  return { id: row.id, messages: typeof row.messages === "string" ? JSON.parse(row.messages) : row.messages };
+}
+
+export async function newChat() {
+  await sql("INSERT INTO coach_chats (messages) VALUES ($1)", [[]]);
+}
+
+/** Text the person and Claude said, for showing the conversation (tool calls and thinking left out). */
+export function visible(messages: Msg[]): { role: "user" | "assistant"; text: string }[] {
+  const out: { role: "user" | "assistant"; text: string }[] = [];
+  for (const m of messages) {
+    if (m.role !== "user" && m.role !== "assistant") continue;
+    const parts =
+      typeof m.content === "string" ? [m.content] : (m.content ?? []).flatMap((b) => (b.type === "text" ? [b.text] : []));
+    const text = parts.join("").trim();
+    if (!text) continue;
+    const last = out[out.length - 1];
+    if (last && last.role === m.role) last.text += "\n\n" + text;
+    else out.push({ role: m.role as "user" | "assistant", text });
+  }
+  return out;
+}
+
+/** Send one message from Mikey and stream Claude's reply (running tools as needed). */
+export async function runCoach(text: string, emit: (e: CoachEvent) => void) {
+  const client = new Anthropic();
+  const chat = (await currentChat()) ?? (await newChat(), (await currentChat())!);
+  const messages: Msg[] = [...chat.messages, { role: "user", content: text }];
+  const save = () => sql("UPDATE coach_chats SET messages = $1, updated_at = now() WHERE id = $2", [messages, chat.id]);
+
+  const tools: Anthropic.Beta.BetaToolUnion[] = TOOLS.map((t) => ({
+    name: t.name,
+    description: t.description,
+    input_schema: t.inputSchema as Anthropic.Beta.BetaTool.InputSchema,
+  }));
+  if (garminReady()) tools.push({ type: "mcp_toolset", mcp_server_name: GARMIN });
+
+  try {
+    for (let step = 0; step < MAX_STEPS; step++) {
+      const stream = client.beta.messages.stream({
+        model: MODEL,
+        max_tokens: 16000,
+        betas: ["server-side-fallback-2026-07-01", ...(garminReady() ? ["mcp-client-2025-11-20" as const] : [])],
+        fallbacks: "default",
+        output_config: { effort: "medium" },
+        cache_control: { type: "ephemeral" },
+        system: systemPrompt(),
+        tools,
+        ...(garminReady()
+          ? {
+              mcp_servers: [
+                { type: "url" as const, name: GARMIN, url: process.env.ATHLETEDATA_MCP_URL!, authorization_token: process.env.ATHLETEDATA_TOKEN! },
+              ],
+            }
+          : {}),
+        messages,
+      });
+      stream.on("text", (v) => emit({ t: "text", v }));
+      stream.on("streamEvent", (ev) => {
+        if (ev.type !== "content_block_start") return;
+        const b = ev.content_block;
+        if (b.type === "tool_use") emit({ t: "tool", v: TOOL_LABELS[b.name] ?? "Working" });
+        if (b.type === "mcp_tool_use") emit({ t: "tool", v: "Checking Garmin" });
+      });
+      const msg = await stream.finalMessage();
+
+      // Keep Claude's turn exactly as sent (thinking, fallback and Garmin blocks included).
+      messages.push({ role: "assistant", content: msg.content });
+
+      if (msg.stop_reason === "refusal") {
+        emit({ t: "error", v: "Claude couldn't help with that one. Try rephrasing it." });
+        break;
+      }
+      if (msg.stop_reason === "pause_turn") continue;
+      if (msg.stop_reason !== "tool_use") break;
+
+      const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
+      for (const b of msg.content) {
+        if (b.type !== "tool_use") continue;
+        const tool = TOOLS.find((t) => t.name === b.name);
+        try {
+          if (!tool) throw new Error(`Unknown tool ${b.name}`);
+          const out = await tool.run((b.input ?? {}) as Record<string, unknown>);
+          results.push({ type: "tool_result", tool_use_id: b.id, content: JSON.stringify(out) });
+        } catch (e) {
+          results.push({ type: "tool_result", tool_use_id: b.id, content: e instanceof Error ? e.message : "Failed", is_error: true });
+        }
+      }
+      messages.push({ role: "user", content: results });
+      await save();
+    }
+    await save();
+    emit({ t: "done" });
+  } catch (e) {
+    // Save what we have so far (the person's message, and any finished turns).
+    if (messages[messages.length - 1].role === "user" && typeof messages[messages.length - 1].content === "string") messages.pop();
+    await save().catch(() => {});
+    console.error("[coach]", e);
+    const status = e instanceof Anthropic.APIError ? e.status : undefined;
+    emit({
+      t: "error",
+      v:
+        status === 401
+          ? "The Claude key isn't working. It needs replacing in the app's settings."
+          : status === 429 || status === 529
+            ? "Claude is busy right now. Try again in a minute."
+            : "Something went wrong. Try again.",
+    });
+  }
+}

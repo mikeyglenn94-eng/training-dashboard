@@ -12,7 +12,7 @@ import { cleanExercises } from "@/lib/clean";
 const KIND_IDS = KINDS.map((k) => k.id);
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
-const INSTRUCTIONS = `This is Mikey's personal training app (running from Strava, lifting logged by hand, a weekly schedule set by his coach).
+export const INSTRUCTIONS = `This is Mikey's personal training app (running from Strava, lifting logged by hand, a weekly schedule set by his coach).
 Dates are YYYY-MM-DD, weeks run Monday to Sunday, time zone Europe/London.
 When loading a coach's plan: one session per add_sessions entry; kind is one of ${KIND_IDS.join(", ")}.
 Write strength lines one per line as "Exercise sets x reps" (e.g. "Bench press 4 x 6-8") or pyramids "Exercise 10/8/6/4", and "Superset: A / B 3 x 12"; leave weights out unless asked. Keep run paces in the text (e.g. "2 km at 5:15/km") and distances as "8km" so the app can compare against Strava.
@@ -40,7 +40,7 @@ const str = (v: unknown, max = 200) => String(v ?? "").trim().slice(0, max);
 const ids = (v: unknown) => (Array.isArray(v) ? v : [v]).map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 200);
 const changed = () => revalidatePath("/", "layout");
 
-const TOOLS: Tool[] = [
+export const TOOLS: Tool[] = [
   {
     name: "get_schedule",
     description:

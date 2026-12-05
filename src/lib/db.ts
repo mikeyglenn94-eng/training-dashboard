@@ -46,6 +46,12 @@ CREATE TABLE IF NOT EXISTS blocks (
   lifts JSONB NOT NULL DEFAULT '[]',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS coach_chats (
+  id SERIAL PRIMARY KEY,
+  messages JSONB NOT NULL DEFAULT '[]',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 `;
 
 const g = globalThis as unknown as { __q?: Promise<Query> };
