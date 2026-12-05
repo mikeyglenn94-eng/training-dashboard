@@ -17,7 +17,12 @@ export async function POST(req: NextRequest) {
 }
 
 export async function answer(req: NextRequest, pathKey?: string) {
-  if (!authorised(req, pathKey)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const ok = authorised(req, pathKey);
+  // One line per request (never the key) so connection problems can be seen in the Vercel logs.
+  console.log(
+    `[mcp] ${req.method} ${pathKey ? "/api/mcp/<key>" : "/api/mcp"} auth=${ok ? "ok" : pathKey ? "bad-key-in-url" : req.headers.get("authorization") ? "bad-header" : "none"} ua=${req.headers.get("user-agent") ?? ""}`,
+  );
+  if (!ok) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   let body: unknown;
   try {
     body = await req.json();
@@ -33,7 +38,8 @@ export async function answer(req: NextRequest, pathKey?: string) {
 }
 
 // No server-to-client stream or sessions: every request stands alone.
-export function GET() {
+export function GET(req: NextRequest) {
+  console.log(`[mcp] GET ${req.nextUrl.pathname.replace(/\/api\/mcp\/.+/, "/api/mcp/<key>")} ua=${req.headers.get("user-agent") ?? ""}`);
   return new NextResponse(null, { status: 405, headers: { Allow: "POST" } });
 }
 export function DELETE() {
