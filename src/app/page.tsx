@@ -2,7 +2,7 @@ import Link from "next/link";
 import Shell from "@/components/Shell";
 import ActivityRow from "@/components/ActivityRow";
 import SheetTile from "@/components/SheetTile";
-import { activitiesBetween, completion, plannedBetween, type Activity, type Planned } from "@/lib/data";
+import { activitiesBetween, completion, plannedBetween, withWods, type Activity, type Planned } from "@/lib/data";
 import { TZ, addDays, addMonths, diffDays, duration, label, monthStart, today, weekStart } from "@/lib/dates";
 import { kindInfo, km } from "@/lib/sports";
 import { stravaConfigured, stravaConnected, syncIfStale } from "@/lib/strava";
@@ -14,7 +14,7 @@ type Range = "week" | "month";
 /** Totals for one period, counting only days up to `upTo` (so a part-week compares fairly). */
 function totals(acts: Activity[], planned: Planned[], from: string, upTo: string) {
   const inRange = acts.filter((a) => a.day >= from && a.day <= upTo);
-  const cardio = inRange.filter((a) => a.source === "strava" && a.kind !== "strength");
+  const cardio = inRange.filter((a) => a.source !== "manual" && a.kind !== "strength");
   const runs = cardio.filter((a) => a.kind === "run");
   const plan = planned.filter((p) => p.day >= from && p.day <= upTo);
   return {
@@ -44,12 +44,13 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const prevName = range === "week" ? "last week" : "last month";
 
   const chartStart = range === "week" ? addDays(start, -7 * 7) : addMonths(start, -5);
-  const [acts, planned, connected, targetSetting] = await Promise.all([
+  const [synced, planned, connected, targetSetting] = await Promise.all([
     activitiesBetween([chartStart, prevStart].sort()[0], end),
     plannedBetween(prevStart, end),
     stravaConnected(),
     getSetting("weekly_km_target"),
   ]);
+  const acts = withWods(synced, planned, day);
 
   const now = totals(acts, planned, start, end);
   const before = totals(acts, planned, prevStart, prevEnd);
@@ -86,7 +87,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
     });
 
   // Cardio this period, newest first, with a total per type (Run, Ride, Workout...).
-  const cardioActs = periodActs.filter((a) => a.source === "strava" && a.kind !== "strength");
+  const cardioActs = periodActs.filter((a) => a.source !== "manual" && a.kind !== "strength");
   const cardioTypes = Object.values(
     cardioActs.reduce<Record<string, { name: string; dot: string; count: number; meters: number; seconds: number }>>((acc, a) => {
       const name = a.kind === "other" ? a.sport.replace(/([a-z])([A-Z])/g, "$1 $2") : kindInfo(a.kind).label;

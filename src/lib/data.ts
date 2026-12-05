@@ -8,7 +8,8 @@ export type Exercise = { name: string; sets: SetEntry[] };
 
 export type Activity = {
   id: string;
-  source: "strava" | "manual";
+  /** strava = synced; manual = logged lifts; plan = a WOD from the schedule counted as cardio. */
+  source: "strava" | "manual" | "plan";
   kind: Kind;
   day: string;
   name: string;
@@ -68,6 +69,32 @@ export async function plannedBetween(from: string, to: string): Promise<Planned[
   return rows as Planned[];
 }
 
+/** Cardio minutes a WOD counts for when there's no watch recording of it. */
+export const WOD_MINUTES = 15;
+
+/**
+ * WODs put in the schedule count as 15 min of cardio (and as done) once their day arrives,
+ * unless a watch workout (Strava WOD/Workout) was recorded that day, which is used instead.
+ */
+export function withWods(acts: Activity[], planned: Planned[], today: string): Activity[] {
+  const extra: Activity[] = planned
+    .filter((p) => p.kind === "wod" && p.day <= today)
+    .filter((p) => !acts.some((a) => a.source === "strava" && a.day === p.day && (a.kind === "wod" || a.kind === "other")))
+    .map((p) => ({
+      id: `w${p.id}`,
+      source: "plan",
+      kind: "wod",
+      day: p.day,
+      name: p.title,
+      sport: "WOD",
+      distance_m: 0,
+      moving_s: WOD_MINUTES * 60,
+      elevation_m: 0,
+      avg_hr: null,
+    }));
+  return [...acts, ...extra].sort((x, y) => (x.day < y.day ? 1 : x.day > y.day ? -1 : 0));
+}
+
 export type Status = "full" | "partial" | "none";
 export type Completion = { pct: number; status: Status };
 
@@ -106,7 +133,9 @@ export function completion(p: Planned, acts: Activity[]): Completion {
           ? same.reduce((t, a) => t + a.moving_s, 0) / 60 / minPlan
           : 1;
     }
-  } else if (acts.some((a) => a.day === p.day && (a.kind === p.kind || p.kind === "other"))) {
+  } else if (
+    acts.some((a) => a.day === p.day && (a.kind === p.kind || p.kind === "other" || (p.kind === "wod" && a.kind === "other")))
+  ) {
     pct = 1;
   }
   pct = Math.min(pct, 1);

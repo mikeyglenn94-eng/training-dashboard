@@ -1,6 +1,6 @@
 import Shell from "@/components/Shell";
 import Calendar, { type CalActivity, type CalPlanned, type View } from "@/components/Calendar";
-import { activitiesBetween, completion, plannedBetween } from "@/lib/data";
+import { activitiesBetween, completion, plannedBetween, withWods } from "@/lib/data";
 import { addDays, addMonths, diffDays, isDay, label, monthStart, today, weekStart } from "@/lib/dates";
 import { duration } from "@/lib/dates";
 import { km } from "@/lib/sports";
@@ -45,7 +45,8 @@ export default async function Schedule({ searchParams }: PageProps<"/schedule">)
   const week = Array.from({ length: 7 }, (_, i) => addDays(weekStart(date), i));
   const from = days[0] < week[0] ? days[0] : week[0];
   const to = days[days.length - 1] > week[6] ? days[days.length - 1] : week[6];
-  const [planned, acts] = await Promise.all([plannedBetween(from, to), activitiesBetween(from, to)]);
+  const [planned, synced] = await Promise.all([plannedBetween(from, to), activitiesBetween(from, to)]);
+  const acts = withWods(synced, planned, now);
 
   const calPlanned: CalPlanned[] = planned.map((p) => ({ ...p, ...completion(p, acts) }));
   const calActs: CalActivity[] = acts
