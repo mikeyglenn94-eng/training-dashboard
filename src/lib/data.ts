@@ -1,5 +1,7 @@
 import { sql } from "./db";
 import { sportToKind, type Kind } from "./sports";
+import { parsePlan } from "@/lib/plan";
+import { plannedKm } from "@/lib/running";
 
 export type SetEntry = { weight: number | null; reps: number | null };
 export type Exercise = { name: string; sets: SetEntry[] };
@@ -66,9 +68,49 @@ export async function plannedBetween(from: string, to: string): Promise<Planned[
   return rows as Planned[];
 }
 
-/** A planned session counts as done if something of the same kind happened that day. */
-export function isDone(p: Planned, acts: Activity[]): boolean {
-  return acts.some((a) => a.day === p.day && (a.kind === p.kind || p.kind === "other"));
+export type Status = "full" | "partial" | "none";
+export type Completion = { pct: number; status: Status };
+
+/** Minutes written in a plan, e.g. "Zone 2, 90 min" or "1h 15m". */
+function plannedMinutes(text: string): number | null {
+  const h = text.match(/(\d+(?:\.\d+)?)\s*h(?:ours?|rs?)?\b\s*(?:(\d+)\s*m(?:in(?:ute)?s?)?\b)?/i);
+  if (h) return Number(h[1]) * 60 + Number(h[2] ?? 0);
+  const all = [...text.matchAll(/(\d+)\s*min(?:ute)?s?\b/gi)].map((m) => Number(m[1]));
+  return all.length ? Math.max(...all) : null;
+}
+
+/**
+ * How much of a planned session was done (0–1), and the colour it gets:
+ * full = 80%+ (green tick), partial = some (orange), none = nothing yet (red once the day has passed).
+ * Strength: logged sets ÷ planned sets. Run/ride/swim: km (or minutes) ÷ planned. Others: anything that day.
+ */
+export function completion(p: Planned, acts: Activity[]): Completion {
+  let pct = 0;
+  if (p.kind === "strength") {
+    const log =
+      acts.find((a) => a.source === "manual" && a.plannedId === p.id) ??
+      acts.find((a) => a.source === "manual" && a.day === p.day && !a.plannedId);
+    const done = (log?.exercises ?? []).reduce((t, e) => t + e.sets.length, 0);
+    const planned = parsePlan(p.notes).reduce((t, e) => t + e.sets, 0);
+    if (done) pct = planned ? done / planned : 1;
+    // Lifting recorded on a watch but not logged here: something was done, amount unknown.
+    else if (acts.some((a) => a.source === "strava" && a.day === p.day && a.kind === "strength")) pct = 0.5;
+  } else if (p.kind === "run" || p.kind === "ride" || p.kind === "swim") {
+    const same = acts.filter((a) => a.source === "strava" && a.day === p.day && a.kind === p.kind);
+    if (same.length) {
+      const kmPlan = plannedKm(p.title, p.notes);
+      const minPlan = plannedMinutes(`${p.title}\n${p.notes}`);
+      pct = kmPlan
+        ? same.reduce((t, a) => t + a.distance_m, 0) / 1000 / kmPlan
+        : minPlan
+          ? same.reduce((t, a) => t + a.moving_s, 0) / 60 / minPlan
+          : 1;
+    }
+  } else if (acts.some((a) => a.day === p.day && (a.kind === p.kind || p.kind === "other"))) {
+    pct = 1;
+  }
+  pct = Math.min(pct, 1);
+  return { pct, status: pct >= 0.8 ? "full" : pct > 0 ? "partial" : "none" };
 }
 
 export function tonnage(ex: Exercise[] = []): number {

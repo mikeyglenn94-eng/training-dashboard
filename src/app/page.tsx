@@ -2,7 +2,7 @@ import Link from "next/link";
 import Shell from "@/components/Shell";
 import ActivityRow from "@/components/ActivityRow";
 import SheetTile from "@/components/SheetTile";
-import { activitiesBetween, isDone, plannedBetween, type Activity, type Planned } from "@/lib/data";
+import { activitiesBetween, completion, plannedBetween, type Activity, type Planned } from "@/lib/data";
 import { TZ, addDays, addMonths, diffDays, duration, label, monthStart, today, weekStart } from "@/lib/dates";
 import { kindInfo, km } from "@/lib/sports";
 import { stravaConfigured, stravaConnected, syncIfStale } from "@/lib/strava";
@@ -24,7 +24,7 @@ function totals(acts: Activity[], planned: Planned[], from: string, upTo: string
     cardioTime: cardio.reduce((t, a) => t + a.moving_s, 0),
     lifts: inRange.filter((a) => a.kind === "strength").length,
     activeDays: new Set(inRange.map((a) => a.day)).size,
-    planDone: plan.filter((p) => isDone(p, inRange)).length,
+    planDone: plan.filter((p) => completion(p, inRange).status === "full").length,
     planTotal: plan.length,
   };
 }
@@ -62,7 +62,9 @@ export default async function Home({ searchParams }: PageProps<"/">) {
 
   const homeHref = range === "week" ? "/" : "/?range=month";
   const remaining = current
-    .filter((p) => !isDone(p, periodActs))
+    .map((p) => ({ p, c: completion(p, periodActs) }))
+    .filter(({ c }) => c.status !== "full")
+    .map(({ p, c }) => ({ ...p, pct: c.pct }))
     .map((p) => {
       const back = `back=${encodeURIComponent(homeHref)}`;
       return {
@@ -79,6 +81,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
               ? `/run/${p.id}?${back}`
               : `/schedule?view=day&date=${p.day}`,
         missed: p.day < day,
+        pct: p.pct,
       };
     });
 
@@ -218,7 +221,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
           ) : (
             <>
               <PlanGroup title="Coming up" items={remaining.filter((r) => !r.missed)} />
-              <PlanGroup title="Not done yet" items={remaining.filter((r) => r.missed)} />
+              <PlanGroup title="Not finished" items={remaining.filter((r) => r.missed)} />
             </>
           )}
         </SheetTile>
@@ -278,7 +281,7 @@ function Prev({ name, children }: { name: string; children: React.ReactNode }) {
   );
 }
 
-type PlanItem = { id: number; dayLabel: string; kind: string; title: string; detail: string; href: string };
+type PlanItem = { id: number; dayLabel: string; kind: string; title: string; detail: string; href: string; pct: number; missed: boolean };
 
 function PlanGroup({ title, items }: { title: string; items: PlanItem[] }) {
   if (!items.length) return null;
@@ -292,9 +295,15 @@ function PlanGroup({ title, items }: { title: string; items: PlanItem[] }) {
               <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${kindInfo(r.kind).dot}`} />
               <div className="min-w-0 flex-1">
                 <p className="truncate font-medium">{r.title}</p>
-                {r.detail && <p className="truncate text-sm text-zinc-400">{r.detail}</p>}
+                {r.pct > 0 ? (
+                  <p className="truncate text-sm text-amber-400">{Math.round(r.pct * 100)}% done</p>
+                ) : r.missed ? (
+                  <p className="truncate text-sm text-rose-400/80">Missed</p>
+                ) : (
+                  r.detail && <p className="truncate text-sm text-zinc-400">{r.detail}</p>
+                )}
               </div>
-              <span className={`shrink-0 text-xs ${title === "Not done yet" ? "text-rose-400/80" : "text-zinc-500"}`}>{r.dayLabel}</span>
+              <span className={`shrink-0 text-xs text-zinc-500`}>{r.dayLabel}</span>
             </Link>
           </li>
         ))}

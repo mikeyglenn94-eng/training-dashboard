@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import type { Status } from "@/lib/data";
 import { deletePlanned, deletePlannedMany, movePlanned, pastePlanned, savePlanned } from "@/app/actions";
 import { KINDS, kindInfo, type Kind } from "@/lib/sports";
 
 export type View = "day" | "week" | "month";
-export type CalPlanned = { id: number; day: string; kind: Kind; title: string; notes: string; done: boolean };
+export type CalPlanned = { id: number; day: string; kind: Kind; title: string; notes: string; pct: number; status: Status };
 export type CalActivity = { id: string; day: string; kind: Kind; name: string; detail: string };
 
 type Clip = { ids: number[]; label: string; first: string; multiDay: boolean };
@@ -488,9 +489,7 @@ function SessionCard(props: {
             {selected ? "✓" : ""}
           </span>
         ) : (
-          <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[10px] ${p.done ? "border-lime-400 bg-lime-400 text-zinc-950" : past ? "border-rose-500/60" : "border-zinc-600"}`}>
-            {p.done ? "✓" : ""}
-          </span>
+          <StatusMark status={p.status} pct={p.pct} past={past} />
         )}
         <span className="min-w-0 flex-1">
           <span className={`block text-[11px] font-semibold uppercase tracking-wide ${k.color}`}>{k.label}</span>
@@ -545,6 +544,9 @@ function MonthGrid(props: {
                     style={{ WebkitTouchCallout: "none" }}
                     className={`select-none truncate rounded px-1 py-0.5 text-[9px] font-medium leading-tight ${selected.has(p.id) ? "bg-lime-400 text-zinc-950" : "bg-white/5 " + kindInfo(p.kind).color}`}
                   >
+                    {(p.status !== "none" || d < today) && (
+                      <span className={`mr-0.5 inline-block h-1.5 w-1.5 rounded-full align-middle ${statusDot(p.status)}`} />
+                    )}
                     {p.title}
                   </span>
                 ))}
@@ -620,4 +622,20 @@ export function Editor({ e, onClose, back }: { e: Editing; onClose: () => void; 
       </form>
     </div>
   );
+}
+
+const statusDot = (s: Status) => (s === "full" ? "bg-lime-400" : s === "partial" ? "bg-amber-400" : "bg-rose-500");
+
+/** Green tick = 80%+ done, orange = some done (shows %), red cross = day passed with nothing done. */
+function StatusMark({ status, pct, past }: { status: Status; pct: number; past: boolean }) {
+  const base = "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[10px] font-bold";
+  if (status === "full") return <span className={`${base} border-lime-400 bg-lime-400 text-zinc-950`} title="Done">✓</span>;
+  if (status === "partial")
+    return (
+      <span className={`${base} border-amber-400 bg-amber-400 text-[8px] text-zinc-950`} title={`${Math.round(pct * 100)}% done`}>
+        {Math.round(pct * 100)}
+      </span>
+    );
+  if (past) return <span className={`${base} border-rose-500 text-rose-400`} title="Missed">✕</span>;
+  return <span className={`${base} border-zinc-600`} />;
 }
