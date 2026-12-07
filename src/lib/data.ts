@@ -4,7 +4,7 @@ import { parsePlan } from "@/lib/plan";
 import { plannedKm } from "@/lib/running";
 
 export type SetEntry = { weight: number | null; reps: number | null };
-export type Exercise = { name: string; sets: SetEntry[] };
+export type Exercise = { name: string; sets: SetEntry[]; note?: string };
 
 export type Activity = {
   id: string;
@@ -157,14 +157,14 @@ export async function exerciseNames(): Promise<string[]> {
 }
 
 /** The most recent sets logged for each exercise, for "last time" hints. */
-export async function lastSets(): Promise<Record<string, { day: string; sets: SetEntry[] }>> {
+export async function lastSets(): Promise<Record<string, { day: string; sets: SetEntry[]; note?: string }>> {
   const rows = await sql("SELECT day, exercises FROM strength_sessions ORDER BY day DESC, id DESC LIMIT 60");
-  const out: Record<string, { day: string; sets: SetEntry[] }> = {};
+  const out: Record<string, { day: string; sets: SetEntry[]; note?: string }> = {};
   for (const r of rows) {
     const ex: Exercise[] = typeof r.exercises === "string" ? JSON.parse(r.exercises) : r.exercises;
     for (const e of ex) {
       const k = e.name.trim().toLowerCase();
-      if (k && !out[k]) out[k] = { day: r.day, sets: e.sets };
+      if (k && !out[k] && e.sets?.length) out[k] = { day: r.day, sets: e.sets, note: e.note || undefined };
     }
   }
   return out;

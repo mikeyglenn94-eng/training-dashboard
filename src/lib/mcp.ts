@@ -159,6 +159,7 @@ export const TOOLS: Tool[] = [
             type: "object",
             properties: {
               name: { type: "string" },
+              note: { type: "string", description: "Optional note on this exercise, e.g. how it felt" },
               sets: {
                 type: "array",
                 items: { type: "object", properties: { weight: { type: ["number", "null"] }, reps: { type: ["number", "null"] } } },
@@ -215,13 +216,13 @@ export const TOOLS: Tool[] = [
       if (!name) throw new Error("Give an exercise name.");
       const limit = Math.min(Math.max(Number(a.limit) || 8, 1), 30);
       const rows = await sql(
-        `SELECT s.day, e->>'name' AS name, e->'sets' AS sets
+        `SELECT s.day, e->>'name' AS name, e->'sets' AS sets, e->>'note' AS note
            FROM strength_sessions s, jsonb_array_elements(s.exercises) e
           WHERE lower(e->>'name') LIKE $1
           ORDER BY s.day DESC, s.id DESC LIMIT $2`,
         [`%${name.replace(/[%_]/g, "")}%`, limit],
       );
-      return { history: rows.map((r) => ({ day: r.day, exercise: r.name, sets: typeof r.sets === "string" ? JSON.parse(r.sets) : r.sets })) };
+      return { history: rows.map((r) => ({ day: r.day, exercise: r.name, sets: typeof r.sets === "string" ? JSON.parse(r.sets) : r.sets, note: r.note || undefined })) };
     },
   },
 ];

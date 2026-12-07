@@ -8,11 +8,12 @@ import type { PlannedExercise } from "@/lib/plan";
 import { nameKey } from "@/lib/block";
 
 type Row = { weight: string; reps: string };
-type Draft = { planName?: string; name: string; target: string; repsHint: string; weightHint: string; repsList?: string[]; sets: Row[] };
+type Draft = { planName?: string; name: string; note: string; target: string; repsHint: string; weightHint: string; repsList?: string[]; sets: Row[] };
 
 const fromLogged = (e: Exercise, plan?: PlannedExercise): Draft => ({
   planName: plan?.name,
   name: e.name,
+  note: e.note ?? "",
   target: plan?.target ?? "",
   repsHint: plan?.repsHint ?? "",
   weightHint: plan?.weightHint ?? "",
@@ -23,6 +24,7 @@ const fromLogged = (e: Exercise, plan?: PlannedExercise): Draft => ({
 const fromPlan = (p: PlannedExercise): Draft => ({
   planName: p.name,
   name: p.name,
+  note: "",
   target: p.target,
   repsHint: p.repsHint,
   weightHint: p.weightHint,
@@ -32,7 +34,7 @@ const fromPlan = (p: PlannedExercise): Draft => ({
 
 const key = (n: string) => n.trim().toLowerCase();
 
-const blank = (): Draft => ({ name: "", target: "", repsHint: "", weightHint: "", sets: [{ weight: "", reps: "" }] });
+const blank = (): Draft => ({ name: "", note: "", target: "", repsHint: "", weightHint: "", sets: [{ weight: "", reps: "" }] });
 
 export default function StrengthForm({
   logged,
@@ -52,7 +54,7 @@ export default function StrengthForm({
   day: string;
   back: string;
   names: string[];
-  last: Record<string, { day: string; sets: SetEntry[] }>;
+  last: Record<string, { day: string; sets: SetEntry[]; note?: string }>;
   /** Planned sets from the strength block for this day, by nameKey. */
   blockPlan?: Record<string, { weight: number; reps: number }[]>;
 }) {
@@ -73,6 +75,7 @@ export default function StrengthForm({
     return [...merged, ...extras];
   });
 
+  const [openNotes, setOpenNotes] = useState<Set<number>>(new Set());
   const update = (i: number, fn: (d: Draft) => Draft) =>
     setExercises((xs) => xs.map((x, j) => (j === i ? fn(x) : x)));
   const setRow = (i: number, k: number, patch: Partial<Row>) =>
@@ -86,7 +89,7 @@ export default function StrengthForm({
     .filter((p) => !exercises.some((e) => key(e.name) === key(p.name) || (e.planName && key(e.planName) === key(p.name) && unlogged(e))))
     .map((p) => key(p.name));
   const skippedJson = JSON.stringify(skipped);
-  const toSave = exercises.map((e) => ({ planName: e.planName, name: e.name, sets: e.sets.map((s) => ({ weight: s.weight, reps: s.reps })) }));
+  const toSave = exercises.map((e) => ({ planName: e.planName, name: e.name, note: e.note.trim() || undefined, sets: e.sets.map((s) => ({ weight: s.weight, reps: s.reps })) }));
   const payload = JSON.stringify(toSave);
 
   // ---- Autosave ----
@@ -149,14 +152,14 @@ export default function StrengthForm({
 
   // Restore an unsaved copy left on this phone (e.g. no signal last time).
   useEffect(() => {
-    let draft: { exercises: { planName?: string; name: string; sets: Row[] }[]; notes: string } | null = null;
+    let draft: { exercises: { planName?: string; name: string; note?: string; sets: Row[] }[]; notes: string } | null = null;
     try { draft = JSON.parse(localStorage.getItem(draftKey) ?? "null"); } catch {}
     if (!draft?.exercises?.length) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-off restore from phone storage
     setExercises((xs) =>
       draft.exercises.map((e) => {
         const p = xs.find((x) => key(x.name) === key(e.name) || (e.planName && x.planName && key(x.planName) === key(e.planName))) ?? blank();
-        return { ...p, planName: e.planName ?? p.planName, name: e.name, sets: e.sets.length ? e.sets : p.sets };
+        return { ...p, planName: e.planName ?? p.planName, name: e.name, note: e.note ?? p.note, sets: e.sets.length ? e.sets : p.sets };
       }),
     );
     setNotes(draft.notes ?? "");
@@ -230,6 +233,22 @@ export default function StrengthForm({
                   maxLength={80}
                 />
                 {ex.target && <p className="text-sm text-lime-400/90">Target {ex.target}</p>}
+                {ex.note === "" && !openNotes.has(i) ? (
+                  <button type="button" onClick={() => setOpenNotes((o) => new Set(o).add(i))} className="mt-0.5 text-sm text-zinc-500 active:text-zinc-300">
+                    + Note
+                  </button>
+                ) : (
+                  <textarea
+                    value={ex.note}
+                    autoFocus={openNotes.has(i) && ex.note === ""}
+                    onChange={(e) => update(i, (d) => ({ ...d, note: e.target.value }))}
+                    onBlur={() => ex.note.trim() === "" && setOpenNotes((o) => { const n = new Set(o); n.delete(i); return n; })}
+                    rows={Math.min(4, Math.max(1, Math.ceil(ex.note.length / 38)))}
+                    placeholder="Note, e.g. felt strong, belt on last set"
+                    className="mt-1.5 w-full resize-none rounded-lg bg-white/5 px-2.5 py-1.5 text-sm text-zinc-200 outline-none placeholder:text-zinc-600 focus:bg-white/10"
+                    maxLength={500}
+                  />
+                )}
               </div>
               <button
                 type="button"
@@ -258,8 +277,9 @@ export default function StrengthForm({
 
             {prev && prev.day !== day && (
               <div className="flex items-center justify-between gap-2 text-sm text-zinc-400">
-                <span className="truncate">
-                  Last time: {prev.sets.map((s) => `${s.weight ?? "BW"}×${s.reps ?? "?"}`).join(", ")}
+                <span className="min-w-0">
+                  <span className="block truncate">Last time: {prev.sets.map((s) => `${s.weight ?? "BW"}×${s.reps ?? "?"}`).join(", ")}</span>
+                  {prev.note && <span className="block truncate text-xs italic text-zinc-500">“{prev.note}”</span>}
                 </span>
                 <button
                   type="button"
@@ -314,28 +334,36 @@ export default function StrengthForm({
             })}
             <div className="flex gap-2">
               {(() => {
-                // Autofill: copy the last filled set into every empty set after it.
+                // Autofill: copy the last filled set's weight into every empty set after it, and fill the reps
+                // with what each set calls for (block plan, then pyramid reps), else the same reps again.
                 const src = ex.sets.findLastIndex((x) => x.weight !== "" || x.reps !== "");
                 const canFill = src >= 0 && ex.sets.slice(src + 1).some((x) => x.weight === "" && x.reps === "");
-                return canFill ? (
+                if (!canFill) return null;
+                const fixedReps = /^\d+$/.test(ex.repsHint) ? ex.repsHint : "";
+                const repsFor = (m: number) =>
+                  (bp?.[m] ? String(bp[m].reps) : "") || ex.repsList?.[m] || ex.sets[src].reps || fixedReps;
+                const targets = ex.sets.map((x, m) => m > src && x.weight === "" && x.reps === "");
+                const repsShown = [...new Set(targets.flatMap((t, m) => (t ? [repsFor(m) || "?"] : [])))];
+                return (
                   <button
                     type="button"
                     onClick={() =>
                       update(i, (d) => ({
                         ...d,
                         sets: d.sets.map((x, m) =>
-                          m > src && x.weight === "" && x.reps === ""
-                            ? // Pyramids keep their own reps per set, so only the weight is copied.
-                              { weight: d.sets[src].weight, reps: d.repsList ? "" : d.sets[src].reps }
-                            : x,
+                          targets[m]
+                            ? { weight: d.sets[src].weight, reps: repsFor(m) }
+                            : m === src && x.reps === "" // only the weight typed in the first set: give it its reps too
+                              ? { ...x, reps: (bp?.[m] ? String(bp[m].reps) : "") || ex.repsList?.[m] || fixedReps }
+                              : x,
                         ),
                       }))
                     }
                     className="flex-1 rounded-xl bg-lime-400/15 py-2 text-sm font-semibold text-lime-400 active:bg-lime-400/25"
                   >
-                    Autofill {ex.sets[src].weight || "BW"}{ex.repsList ? " kg" : ` × ${ex.sets[src].reps || "?"}`}
+                    Autofill {ex.sets[src].weight || "BW"} × {repsShown.join("/")}
                   </button>
-                ) : null;
+                );
               })()}
               <button
                 type="button"

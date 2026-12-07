@@ -11,12 +11,14 @@ export function cleanExercises(raw: unknown): Exercise[] {
   return raw
     .map((e) => ({
       name: String(e?.name ?? "").trim().slice(0, 80),
+      note: String(e?.note ?? "").trim().slice(0, 500) || undefined,
       sets: (Array.isArray(e?.sets) ? e.sets : [])
         .map((s: { weight?: unknown; reps?: unknown }) => ({ weight: num(s?.weight), reps: num(s?.reps) }))
         .filter((s: { weight: number | null; reps: number | null }) => s.weight !== null || s.reps !== null)
         .slice(0, 30),
     }))
-    .filter((e) => e.name && e.sets.length)
+    // Keep an exercise with a note even before any sets are logged.
+    .filter((e) => e.name && (e.sets.length || e.note))
     .slice(0, 30);
 }
 
