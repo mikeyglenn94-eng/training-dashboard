@@ -8,6 +8,7 @@ import { activitiesBetween, completion, plannedBetween, withWods } from "@/lib/d
 import { addDays, isDay, today, weekStart } from "@/lib/dates";
 import { KINDS } from "@/lib/sports";
 import { cleanExercises } from "@/lib/clean";
+import { bodySeries, bodySummary, r1 } from "@/lib/body";
 
 const KIND_IDS = KINDS.map((k) => k.id);
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -223,6 +224,27 @@ export const TOOLS: Tool[] = [
         [`%${name.replace(/[%_]/g, "")}%`, limit],
       );
       return { history: rows.map((r) => ({ day: r.day, exercise: r.name, sets: typeof r.sets === "string" ? JSON.parse(r.sets) : r.sets, note: r.note || undefined })) };
+    },
+  },
+  {
+    name: "get_body",
+    description:
+      "Weight and body composition from his Garmin scale: one reading per day (weight kg, body fat %, muscle kg) with a smoothed trend, between two dates (default last 12 weeks), plus a summary of recent change.",
+    inputSchema: {
+      type: "object",
+      properties: { from: { type: "string", description: "YYYY-MM-DD" }, to: { type: "string", description: "YYYY-MM-DD, default today" } },
+    },
+    annotations: { readOnlyHint: true },
+    async run(a) {
+      const to = isDay(a.to) ? a.to : today();
+      const from = isDay(a.from) ? a.from : addDays(to, -84);
+      const series = await bodySeries();
+      return {
+        summary: bodySummary(series) ?? "No weigh-ins yet.",
+        readings: series
+          .filter((p) => p.day >= from && p.day <= to)
+          .map((p) => ({ day: p.day, kg: p.weight, fat_pct: p.fat, muscle_kg: p.muscle, trend_kg: r1(p.trend), fat_trend_pct: p.fatTrend == null ? null : r1(p.fatTrend) })),
+      };
     },
   },
 ];

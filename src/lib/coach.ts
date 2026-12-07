@@ -29,6 +29,7 @@ const TOOL_LABELS: Record<string, string> = {
   delete_sessions: "Deleting sessions",
   log_lifting: "Logging your sets",
   get_lift_history: "Looking up your lifts",
+  get_body: "Checking your weight",
 };
 
 export function coachReady() {
@@ -84,6 +85,7 @@ async function describePage(page: string): Promise<string | null> {
   }
   if (path.startsWith("/strength")) return "the strength block planner";
   if (path.startsWith("/progress")) return "the lift progress charts";
+  if (path.startsWith("/weight")) return "the weight page (Garmin scale weight and body fat trends)";
   if (path.startsWith("/settings")) return "settings";
   if (path === "/") return `the home screen (${url.searchParams.get("range") === "month" ? "this month" : "this week"})`;
   return null;

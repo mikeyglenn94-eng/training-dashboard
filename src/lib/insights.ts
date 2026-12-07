@@ -6,6 +6,7 @@ import { activitiesBetween, completion, plannedBetween, withWods, type Activity 
 import { addDays, label, today, weekStart } from "@/lib/dates";
 import { getSetting, setSetting } from "@/lib/db";
 import { liftHistory } from "@/lib/progress";
+import { bodySeries, bodySummary } from "@/lib/body";
 
 // ---------- Race estimates ----------
 
@@ -90,11 +91,12 @@ export async function trainingDigest(): Promise<string> {
   const day = today();
   const thisMonday = weekStart(day);
   const from = addDays(thisMonday, -28);
-  const [synced, planned, lifts, goals] = await Promise.all([
+  const [synced, planned, lifts, goals, body] = await Promise.all([
     activitiesBetween(addDays(from, -28), day),
     plannedBetween(from, addDays(thisMonday, 6)),
     liftHistory(),
     getGoals(),
+    bodySeries().catch(() => []),
   ]);
   const acts = withWods(synced, planned, day);
   const est = raceEstimates(acts, addDays(day, -56));
@@ -102,6 +104,8 @@ export async function trainingDigest(): Promise<string> {
 
   out.push(`Today: ${label(day, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}.`);
   out.push(goals.length ? `Goals: ${goals.map((g, i) => `(${i + 1}) ${g}`).join("; ")}.` : "No goals set.");
+  const bodyLine = bodySummary(body);
+  if (bodyLine) out.push(bodyLine);
   if (est.length)
     out.push(
       `Race estimates (Riegel from best training run in last 8 weeks, likely conservative): ${est.map((e) => `${e.name} ${clock(e.seconds)}`).join(", ")}; based on "${est[0].from.name}" ${est[0].from.km} km at ${est[0].from.pace} on ${est[0].from.day}.`,
