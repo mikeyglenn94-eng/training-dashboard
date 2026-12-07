@@ -4,14 +4,42 @@ import { useEffect, useRef, useState } from "react";
 import Formatted from "./Formatted";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
-type Line = { role: "user" | "assistant"; text: string };
+type Line = { role: "user" | "assistant"; text: string; photos?: number; thumbs?: string[] };
+type Photo = { media_type: "image/jpeg"; data: string; url: string };
 
+const PHOTO = "Add a workout from a photo";
 const SUGGESTIONS = [
+  PHOTO,
   "What's left this week?",
   "Move this to tomorrow",
   "Log my sets: ",
   "Here's my coach's plan for next week:\n",
 ];
+
+const MAX_PHOTOS = 4;
+const MAX_SIDE = 1800;
+
+/** Shrink a picked or pasted image to a JPEG small enough to send (long side ≤ 1800 px). */
+async function shrink(file: Blob): Promise<Photo> {
+  const src = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    const scale = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(img.naturalWidth * scale);
+    canvas.height = Math.round(img.naturalHeight * scale);
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "#fff"; // transparent PNGs would turn black as JPEG
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const url = canvas.toDataURL("image/jpeg", 0.85);
+    return { media_type: "image/jpeg", data: url.slice(url.indexOf(",") + 1), url };
+  } finally {
+    URL.revokeObjectURL(src);
+  }
+}
 
 /** Floating chat button on every page; opens the Coach chat over the current screen. */
 export default function CoachBubble() {
@@ -23,6 +51,8 @@ export default function CoachBubble() {
   const [error, setError] = useState("");
   const [box, setBox] = useState<{ top: number; height: number } | null>(null);
   const [expanded, setExpanded] = useState(false);
+  const [photos, setPhotos] = useState<Photo[]>([]);
+  const picker = useRef<HTMLInputElement>(null);
   const end = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const router = useRouter();
@@ -68,14 +98,32 @@ export default function CoachBubble() {
     end.current?.scrollIntoView({ block: "end" });
   }, [lines, status, open]);
 
+  async function addPhotos(files: Iterable<Blob>) {
+    const list = [...files].filter((f) => f.type.startsWith("image/"));
+    if (!list.length) return;
+    setError("");
+    try {
+      const shrunk = await Promise.all(list.slice(0, MAX_PHOTOS).map(shrink));
+      setPhotos((p) => [...p, ...shrunk].slice(0, MAX_PHOTOS));
+    } catch {
+      setError("Couldn't open that picture. Try a screenshot instead.");
+    }
+  }
+
   async function send(text: string) {
     text = text.trim();
-    if (!text || busy) return;
+    const sending = photos;
+    if ((!text && !sending.length) || busy) return;
     setBusy(true);
     setError("");
-    setStatus("Thinking");
+    setStatus(sending.length ? "Reading the photo" : "Thinking");
     setDraft("");
-    setLines((l) => [...(l ?? []), { role: "user", text }, { role: "assistant", text: "" }]);
+    setPhotos([]);
+    setLines((l) => [
+      ...(l ?? []),
+      { role: "user", text, ...(sending.length ? { photos: sending.length, thumbs: sending.map((p) => p.url) } : {}) },
+      { role: "assistant", text: "" },
+    ]);
     const editLast = (fn: (t: string) => string) =>
       setLines((l) => {
         const copy = (l ?? []).slice();
@@ -87,7 +135,7 @@ export default function CoachBubble() {
       const res = await fetch("/api/coach", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, page }),
+        body: JSON.stringify({ text, page, photos: sending.map(({ media_type, data }) => ({ media_type, data })) }),
       });
       if (!res.ok || !res.body) throw new Error((await res.json().catch(() => null))?.error ?? "Couldn't reach the coach.");
       const reader = res.body.getReader();
@@ -176,11 +224,15 @@ export default function CoachBubble() {
             <p className="text-zinc-500">Loading…</p>
           ) : lines.length === 0 ? (
             <div className="space-y-2">
-              <p className="mb-3 text-zinc-400">Quick admin: move or change sessions, log sets, load a plan. It knows which screen you&apos;re on.</p>
+              <p className="mb-3 text-zinc-400">
+                Quick admin: move or change sessions, log sets, load a plan, or send a photo of a workout to add it. It knows which screen you&apos;re on.
+              </p>
               {SUGGESTIONS.map((s) => (
                 <button
                   key={s}
-                  onClick={() => (s.endsWith(" ") || s.endsWith("\n") ? (setDraft(s), input.current?.focus()) : send(s))}
+                  onClick={() =>
+                    s === PHOTO ? picker.current?.click() : s.endsWith(" ") || s.endsWith("\n") ? (setDraft(s), input.current?.focus()) : send(s)
+                  }
                   className="block w-full rounded-xl border border-white/10 px-4 py-3 text-left text-zinc-200 active:bg-white/5"
                 >
                   {s.trim()}
@@ -190,8 +242,18 @@ export default function CoachBubble() {
           ) : (
             lines.map((l, i) =>
               l.role === "user" ? (
-                <div key={i} className="ml-10 whitespace-pre-wrap rounded-2xl rounded-br-md bg-lime-400 px-4 py-2.5 text-zinc-950">
-                  {l.text}
+                <div key={i} className="ml-10 space-y-2 whitespace-pre-wrap rounded-2xl rounded-br-md bg-lime-400 px-4 py-2.5 text-zinc-950">
+                  {l.thumbs?.length ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {l.thumbs.map((u, j) => (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img key={j} src={u} alt="Workout photo" className="h-20 w-20 rounded-lg object-cover object-top" />
+                      ))}
+                    </div>
+                  ) : l.photos ? (
+                    <p className="text-sm font-medium">📷 {l.photos === 1 ? "Photo" : `${l.photos} photos`}</p>
+                  ) : null}
+                  {l.text && <p>{l.text}</p>}
                 </div>
               ) : (
                 <div key={i} className="mr-6 rounded-2xl rounded-bl-md bg-zinc-900 px-4 py-2.5 text-zinc-100">
@@ -212,11 +274,60 @@ export default function CoachBubble() {
           }}
           className="border-t border-white/5 px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]"
         >
+          {!!photos.length && (
+            <div className="mb-2 flex gap-2">
+              {photos.map((p, i) => (
+                <div key={i} className="relative">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={p.url} alt="Photo to send" className="h-16 w-16 rounded-lg object-cover object-top" />
+                  <button
+                    type="button"
+                    onClick={() => setPhotos((all) => all.filter((_, j) => j !== i))}
+                    className="absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-zinc-700 text-xs text-white"
+                    aria-label="Remove photo"
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          <input
+            ref={picker}
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            onChange={(e) => {
+              if (e.target.files) addPhotos(e.target.files);
+              e.target.value = "";
+            }}
+          />
           <div className="flex items-end gap-2">
+            <button
+              type="button"
+              onClick={() => picker.current?.click()}
+              disabled={busy || photos.length >= MAX_PHOTOS}
+              className="flex h-[42px] w-10 shrink-0 items-center justify-center rounded-xl text-zinc-400 active:bg-white/5 disabled:opacity-40"
+              aria-label="Add a photo"
+            >
+              <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+                <rect x="3" y="5" width="18" height="14" rx="2" />
+                <circle cx="8.5" cy="10" r="1.5" />
+                <path d="M21 16l-5-5-9 8" />
+              </svg>
+            </button>
             <textarea
               ref={input}
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
+              onPaste={(e) => {
+                const files = [...e.clipboardData.files];
+                if (files.some((f) => f.type.startsWith("image/"))) {
+                  e.preventDefault();
+                  addPhotos(files);
+                }
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey && window.matchMedia("(pointer: fine)").matches) {
                   e.preventDefault();
@@ -224,11 +335,11 @@ export default function CoachBubble() {
                 }
               }}
               rows={Math.min(5, Math.max(1, draft.split("\n").length))}
-              placeholder="Message your coach"
+              placeholder={photos.length ? "Anything to add? (optional)" : "Message your coach"}
               className="input max-h-40 flex-1 resize-none py-2.5"
               maxLength={8000}
             />
-            <button disabled={busy || !draft.trim()} className="btn-primary px-4 py-2.5 disabled:opacity-40" aria-label="Send">
+            <button disabled={busy || (!draft.trim() && !photos.length)} className="btn-primary px-4 py-2.5 disabled:opacity-40" aria-label="Send">
               ↑
             </button>
           </div>

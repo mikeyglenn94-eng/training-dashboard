@@ -47,6 +47,15 @@ ${INSTRUCTIONS}
 ${garminReady() ? `You can also reach his Garmin through the ${GARMIN} tools (activities, health data, and sending workouts to his watch). Before sending anything to his watch or deleting anything, say what you're about to do in one line unless he clearly asked for exactly that.` : "Garmin isn't connected in this chat yet; if he asks for watch things, say it needs setting up."}
 When you change his schedule or log sets, say briefly what you changed.
 
+Photos: he often sends a screenshot or photo of a workout (a CrossFit class whiteboard, a gym app, a coach's message). Read it carefully and put it in the app:
+- Split it into parts. Strength pieces (a lift with sets, reps or percentages, e.g. "Back squat 5x3 @ 80%", "Build to a heavy single") go in a strength session. Conditioning pieces (AMRAP, EMOM, for time, rounds, intervals, chippers, named WODs) go in a wod session. Several strength pieces on one day share one strength session; several conditioning pieces share one wod session.
+- Strength session notes hold only the lift lines, in the app's format ("Back squat 5 x 3 @ 80%", pyramids "Deadlift 5/3/1/1"), because every line becomes a row in the logger. Leave warm-ups, mobility and cool-downs out of it (mention them in the wod notes if they matter).
+- Wod session: a short title (the named WOD, or e.g. "12 min AMRAP"); notes = the workout as written, one item per line (movements, reps, loads as written, time cap), plus his score if shown ("Score: 5 rounds + 7").
+- Day: today unless the photo or his message says otherwise ("yesterday", a date on the board). A programme for several days goes on those days.
+- First check get_schedule for those days. If a planned session of the same kind is already there, update it instead of adding a duplicate.
+- If the photo shows what he actually lifted (weights or reps written down or logged), also save it with log_lifting against the strength session's id. Convert lb to kg (÷ 2.2046, rounded to 0.5) and say you did.
+- If something that matters is unreadable or unclear (e.g. which day a past workout was), ask one short question instead of guessing. Otherwise just do it, then list what you added in a few short lines.
+
 Today is ${label(d, { weekday: "long", day: "numeric", month: "long", year: "numeric" })} (${d}).`;
 }
 
@@ -92,26 +101,35 @@ export async function newChat() {
 }
 
 /** Text the person and Claude said, for showing the conversation (tool calls and thinking left out). */
-export function visible(messages: Msg[]): { role: "user" | "assistant"; text: string }[] {
-  const out: { role: "user" | "assistant"; text: string }[] = [];
+export type Line = { role: "user" | "assistant"; text: string; photos?: number };
+
+export function visible(messages: Msg[]): Line[] {
+  const out: Line[] = [];
   for (const m of messages) {
     if (m.role !== "user" && m.role !== "assistant") continue;
     const parts =
       typeof m.content === "string" ? [m.content] : (m.content ?? []).flatMap((b) => (b.type === "text" ? [b.text] : []));
     const text = parts.join("").trim();
-    if (!text) continue;
+    const photos = typeof m.content === "string" ? 0 : (m.content ?? []).filter((b) => b.type === "image").length;
+    if (!text && !photos) continue;
     const last = out[out.length - 1];
-    if (last && last.role === m.role) last.text += "\n\n" + text;
-    else out.push({ role: m.role as "user" | "assistant", text });
+    if (last && last.role === m.role && !photos) last.text += "\n\n" + text;
+    else out.push({ role: m.role as "user" | "assistant", text, ...(photos ? { photos } : {}) });
   }
   return out;
 }
 
 /** Send one message from Mikey and stream Claude's reply (running tools as needed). */
-export async function runCoach(text: string, page: string, emit: (e: CoachEvent) => void) {
+export type Photo = { media_type: "image/jpeg" | "image/png" | "image/webp" | "image/gif"; data: string };
+
+export async function runCoach(text: string, page: string, emit: (e: CoachEvent) => void, photos: Photo[] = []) {
   const client = new Anthropic();
   const chat = (await currentChat()) ?? (await newChat(), (await currentChat())!);
-  const messages: Msg[] = [...chat.messages, { role: "user", content: text }];
+  const content: Anthropic.Beta.BetaContentBlockParam[] = [
+    ...photos.map((p) => ({ type: "image" as const, source: { type: "base64" as const, media_type: p.media_type, data: p.data } })),
+    ...(text ? [{ type: "text" as const, text }] : []),
+  ];
+  const messages: Msg[] = [...chat.messages, { role: "user", content: photos.length ? content : text }];
   const where = await describePage(page).catch(() => null);
   // Which screen this message was sent from. Kept in the history (tool results count as new user
   // turns, so a one-turn note would vanish mid-answer); later messages carry their own note.
@@ -201,7 +219,11 @@ export async function runCoach(text: string, page: string, emit: (e: CoachEvent)
           ? "The Claude key isn't working. It needs replacing in the app's settings."
           : status === 429 || status === 529
             ? "Claude is busy right now. Try again in a minute."
-            : "Something went wrong. Try again.",
+            : status === 400 && photos.length
+              ? "Claude couldn't open that photo. Try a screenshot instead."
+              : status === 413
+                ? "That photo is too big. Try a smaller screenshot."
+                : "Something went wrong. Try again.",
     });
   }
 }
