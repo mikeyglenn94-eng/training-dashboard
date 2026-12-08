@@ -8,7 +8,7 @@ import { scheduleBack } from "@/lib/back";
 import { exerciseNames, lastSets, type Exercise } from "@/lib/data";
 import { label } from "@/lib/dates";
 import { parsePlan } from "@/lib/plan";
-import { blockHintsFor } from "@/lib/blocks";
+import { boardHintsFor } from "@/lib/board";
 import type { Kind } from "@/lib/sports";
 
 export const metadata = { title: "Session" };
@@ -24,12 +24,12 @@ export default async function SessionPage({ params, searchParams }: PageProps<"/
   const back = scheduleBack(sp.back, p.day);
   if (p.kind !== "strength") redirect(`/run/${n}${sp.back ? `?back=${encodeURIComponent(String(sp.back))}` : ""}`);
 
-  const [[log], names, last, blockPlan] = await Promise.all([
+  const [[log], names, last] = await Promise.all([
     sql("SELECT * FROM strength_sessions WHERE planned_id = $1 ORDER BY id DESC LIMIT 1", [n]),
     exerciseNames(),
     lastSets(),
-    blockHintsFor(p.day),
   ]);
+  const blockPlan = await boardHintsFor(p.day, [...names, ...parsePlan(p.notes).map((x) => x.name)]);
   const logged = log
     ? {
         id: log.id as number,

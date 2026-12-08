@@ -5,7 +5,8 @@ import { useFormStatus } from "react-dom";
 import { autosaveStrength, deleteStrength, saveStrength } from "@/app/actions";
 import type { Exercise, SetEntry } from "@/lib/data";
 import type { PlannedExercise } from "@/lib/plan";
-import { nameKey } from "@/lib/block";
+import { nameKey } from "@/lib/board-core";
+import type { Hint } from "@/lib/board";
 
 type Row = { weight: string; reps: string };
 type Draft = { planName?: string; name: string; note: string; target: string; repsHint: string; weightHint: string; repsList?: string[]; sets: Row[] };
@@ -56,7 +57,7 @@ export default function StrengthForm({
   names: string[];
   last: Record<string, { day: string; sets: SetEntry[]; note?: string }>;
   /** Planned sets from the strength block for this day, by nameKey. */
-  blockPlan?: Record<string, { weight: number; reps: number }[]>;
+  blockPlan?: Record<string, Hint>;
 }) {
   const [exercises, setExercises] = useState<Draft[]>(() => {
     const skipped = new Set(logged?.skipped ?? []);
@@ -218,7 +219,8 @@ export default function StrengthForm({
 
       {exercises.map((ex, i) => {
         const prev = last[ex.name.trim().toLowerCase()];
-        const bp = blockPlan[nameKey(ex.name)];
+        const hint = blockPlan[nameKey(ex.name)];
+        const bp = hint?.sets.length ? hint.sets : undefined;
         const empty = ex.sets.every((x) => x.weight === "" && x.reps === "");
         return (
           <section key={i} className="card space-y-2.5">
@@ -260,13 +262,13 @@ export default function StrengthForm({
               </button>
             </div>
 
-            {bp && (
+            {hint && (
               <div className="flex items-center justify-between gap-2 text-sm text-zinc-400">
-                <span className="truncate">Block: {bp.map((x) => `${x.weight}×${x.reps}`).join(", ")}</span>
-                {empty && (
+                <span className="truncate">{hint.label}</span>
+                {empty && bp && (
                   <button
                     type="button"
-                    onClick={() => update(i, (d) => ({ ...d, sets: bp.map((x) => ({ weight: String(x.weight), reps: String(x.reps) })) }))}
+                    onClick={() => update(i, (d) => ({ ...d, sets: bp.map((x) => ({ weight: x.weight == null ? "" : String(x.weight), reps: x.reps == null ? "" : String(x.reps) })) }))}
                     className="shrink-0 rounded-lg bg-lime-400/15 px-2.5 py-1 text-xs font-semibold text-lime-400"
                   >
                     Use plan
@@ -311,14 +313,14 @@ export default function StrengthForm({
                     inputMode="decimal"
                     value={s.weight}
                     onChange={(e) => setRow(i, k, { weight: e.target.value })}
-                    placeholder={bp?.[k] ? String(bp[k].weight) : ex.weightHint || (k > 0 && ex.sets[k - 1].weight) || "kg"}
+                    placeholder={bp?.[k]?.weight != null ? String(bp[k].weight) : ex.weightHint || (k > 0 && ex.sets[k - 1].weight) || "kg"}
                     className="input py-2.5 text-center tabular-nums"
                   />
                   <input
                     inputMode="numeric"
                     value={s.reps}
                     onChange={(e) => setRow(i, k, { reps: e.target.value })}
-                    placeholder={bp?.[k] ? String(bp[k].reps) : ex.repsList?.[k] || ex.repsHint || "reps"}
+                    placeholder={bp?.[k]?.reps != null ? String(bp[k].reps) : ex.repsList?.[k] || ex.repsHint || "reps"}
                     className="input py-2.5 text-center tabular-nums"
                   />
                   <button
@@ -341,7 +343,7 @@ export default function StrengthForm({
                 if (!canFill) return null;
                 const fixedReps = /^\d+$/.test(ex.repsHint) ? ex.repsHint : "";
                 const repsFor = (m: number) =>
-                  (bp?.[m] ? String(bp[m].reps) : "") || ex.repsList?.[m] || ex.sets[src].reps || fixedReps;
+                  (bp?.[m]?.reps != null ? String(bp[m].reps) : "") || ex.repsList?.[m] || ex.sets[src].reps || fixedReps;
                 const targets = ex.sets.map((x, m) => m > src && x.weight === "" && x.reps === "");
                 const repsShown = [...new Set(targets.flatMap((t, m) => (t ? [repsFor(m) || "?"] : [])))];
                 return (
@@ -354,7 +356,7 @@ export default function StrengthForm({
                           targets[m]
                             ? { weight: d.sets[src].weight, reps: repsFor(m) }
                             : m === src && x.reps === "" // only the weight typed in the first set: give it its reps too
-                              ? { ...x, reps: (bp?.[m] ? String(bp[m].reps) : "") || ex.repsList?.[m] || fixedReps }
+                              ? { ...x, reps: (bp?.[m]?.reps != null ? String(bp[m].reps) : "") || ex.repsList?.[m] || fixedReps }
                               : x,
                         ),
                       }))

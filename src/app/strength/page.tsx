@@ -1,56 +1,29 @@
-import Link from "next/link";
-import { redirect } from "next/navigation";
 import Shell from "@/components/Shell";
-import { addDays, label, today, weekStart } from "@/lib/dates";
-import { currentBlock, listBlocks } from "@/lib/blocks";
-import { createBlock } from "./actions";
+import BoardView from "@/components/board/BoardView";
+import { boardActuals, currentBoard, endDay, getBoard, listBoards, weekOf } from "@/lib/board";
+import { exerciseNames } from "@/lib/data";
+import { label, today } from "@/lib/dates";
 
-export const metadata = { title: "Strength block" };
+export const metadata = { title: "Lift board" };
 
-export default async function StrengthHome({ searchParams }: PageProps<"/strength">) {
-  const { all } = await searchParams;
-  if (!all) {
-    const b = await currentBlock();
-    if (b) redirect(`/strength/block/${b.id}`);
-  }
-  const blocks = await listBlocks();
+export default async function LiftBoard({ searchParams }: PageProps<"/strength">) {
+  const { id } = await searchParams;
+  const b = (id && (await getBoard(Number(id)))) || (await currentBoard());
+  const [actuals, names, all] = await Promise.all([boardActuals(b), exerciseNames(), listBoards()]);
   const t = today();
-  const nextMonday = weekStart(t) === t ? t : addDays(weekStart(t), 7);
+  const week = weekOf(b, t);
+  const fmt = (d: string) => label(d, { day: "numeric", month: "short" });
+  const status = week < 1 ? `Starts ${fmt(b.startDay)}` : week > b.weeks ? `Finished ${fmt(endDay(b))}` : `Week ${week} of ${b.weeks}`;
 
   return (
-    <Shell title="Strength blocks" subtitle="Plan a 6-week block">
-      {blocks.length > 0 && (
-        <ul className="mb-4 space-y-2">
-          {blocks.map((b) => (
-            <li key={b.id}>
-              <Link href={`/strength/block/${b.id}`} className="card flex items-center justify-between">
-                <span className="font-semibold">{b.name}</span>
-                <span className="text-sm text-zinc-400">
-                  {label(b.startDay, { day: "numeric", month: "short" })} · {b.weeks} wks
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
-      <form action={createBlock} className="card space-y-3">
-        <h2 className="label">New block</h2>
-        <p className="text-sm text-zinc-400">
-          Starts with Box Squat, Bench Press, Deadlift, Power Clean and Bent Over Row. You can change them after.
-        </p>
-        <input name="name" placeholder="Name, e.g. Winter strength" className="input" maxLength={80} />
-        <div className="grid grid-cols-2 gap-2">
-          <label className="text-sm text-zinc-400">
-            Starts
-            <input name="start" type="date" defaultValue={nextMonday} className="input mt-1" />
-          </label>
-          <label className="text-sm text-zinc-400">
-            Weeks
-            <input name="weeks" inputMode="numeric" defaultValue={6} className="input mt-1" />
-          </label>
-        </div>
-        <button className="btn-primary w-full">Create block</button>
-      </form>
+    <Shell title={b.name} subtitle={`${status} · ${fmt(b.startDay)} – ${fmt(endDay(b))}`}>
+      <BoardView
+        board={b}
+        actuals={actuals}
+        week={week}
+        names={names}
+        boards={all.map((x) => ({ id: x.id, name: x.name, startDay: x.startDay, weeks: x.weeks }))}
+      />
     </Shell>
   );
 }
