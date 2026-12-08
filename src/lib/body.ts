@@ -18,7 +18,7 @@ type GarminBody = {
   bodyMassIndex?: number;
 };
 
-const STALE_MS = 3 * 3600 * 1000;
+const STALE_MS = 10 * 60 * 1000; // a fresh weigh-in shows within 10 min of opening the page
 const FIRST = "2015-01-01";
 /** A reading of 0 means the scale didn't measure it (e.g. weighed in socks). */
 const pos = (v: number | undefined, div = 1) => (v && v > 0 ? Math.round((v / div) * 100) / 100 : null);
