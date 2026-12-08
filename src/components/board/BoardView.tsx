@@ -145,7 +145,6 @@ function LiftEditor({
               onKeyDown={next}
               placeholder={i === 0 ? "100 or 80/90/100" : cells[i - 1].target || "kg"}
               enterKeyHint="next"
-              inputMode="decimal"
               maxLength={40}
               className="min-w-0 rounded-lg bg-white/[0.06] px-2 py-1.5 text-base tabular-nums outline-none placeholder:text-zinc-700 focus:bg-white/10 focus:ring-1 focus:ring-lime-400/60"
             />
