@@ -3,7 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { counts, topTarget, type Board, type BoardLift, type Cell, type Top } from "@/lib/board-core";
+import { cellSets, counts, topTarget, type Board, type BoardLift, type Top } from "@/lib/board-core";
 import { deleteBoard, deleteLift, moveLift, newBoard, saveBoardInfo, saveCell, saveLift } from "@/app/strength/actions";
 
 type Edit =
@@ -14,11 +14,66 @@ type Edit =
 
 const fmtDay = (d: string) => new Date(d + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 
-/** Green when the heaviest set reached the top target, amber when close (95%+), red when short. */
-function tone(top: Top | null, c: Cell | undefined) {
-  const t = c ? topTarget(c.target) : null;
-  if (!top || !t) return "text-zinc-300";
-  return top.weight >= t ? "text-lime-400" : top.weight >= t * 0.95 ? "text-amber-400" : "text-rose-400";
+/** Green when a logged set reached its target weight, amber when close (95%+), red when short. */
+function tone(done: number | null, target: number | null) {
+  if (done == null || target == null) return "text-zinc-300";
+  return done >= target ? "text-lime-400" : done >= target * 0.95 ? "text-amber-400" : "text-rose-400";
+}
+
+const setText = (x: { weight: number | null; reps: number | null }) =>
+  x.reps != null && x.weight != null ? `${x.reps}×${x.weight}` : x.weight != null ? `${x.weight}` : x.reps != null ? `${x.reps}` : "–";
+
+/**
+ * One row per week, one column per set: the target ("10×100") on top and what was logged for that set
+ * underneath, coloured against the target. Weeks whose scheme can't be split into sets show the text.
+ */
+function LiftWeeks({ lift, tops, week, onTap }: { lift: BoardLift; tops: (Top | null)[]; week: number; onTap: (w: number) => void }) {
+  const plans = lift.cells.map((c) => cellSets(c));
+  const n = Math.min(8, Math.max(1, ...plans.map((p) => p.length), ...tops.map((t, i) => (plans[i].length ? 0 : (t?.list.length ?? 0)))));
+  const grid = { gridTemplateColumns: `1.75rem repeat(${n}, minmax(0, 1fr))` };
+  const small = n > 5 ? "text-[11px]" : "text-[13px]";
+  return (
+    <div className="space-y-1">
+      {lift.cells.map((c, i) => {
+        const w = i + 1;
+        const plan = plans[i];
+        const top = tops[i] ?? null;
+        const logged = top?.list ?? [];
+        const empty = !c.scheme.trim() && !c.target.trim();
+        return (
+          <button
+            key={i}
+            onClick={() => onTap(w)}
+            className={`grid w-full items-center gap-x-1 rounded-lg py-1.5 pr-1 text-center active:bg-white/10 ${w === week ? "bg-lime-400/10 ring-1 ring-lime-400/50" : "bg-white/[0.04]"}`}
+            style={grid}
+          >
+            <span className={`text-[11px] font-semibold ${w === week ? "text-lime-400" : "text-zinc-500"}`}>W{w}</span>
+            {plan.length ? (
+              Array.from({ length: n }, (_, k) => {
+                const t = plan[k];
+                const d = logged[k];
+                return (
+                  <span key={k} className="min-w-0 leading-tight">
+                    <span className={`block truncate font-semibold tabular-nums ${small} ${t ? "" : "text-zinc-700"}`}>{t ? setText(t) : ""}</span>
+                    {d && <span className={`block truncate text-[11px] tabular-nums ${tone(d.weight, t?.weight ?? null)}`}>{setText(d)}</span>}
+                  </span>
+                );
+              })
+            ) : (
+              <span className="min-w-0 text-left leading-tight" style={{ gridColumn: `span ${n}` }}>
+                <span className={`block truncate pl-1 ${small} ${empty ? "text-zinc-600" : "font-semibold"}`}>
+                  {empty ? "Tap to add" : [c.scheme, c.target && `@ ${c.target}`].filter(Boolean).join(" ")}
+                </span>
+                {logged.length > 0 && (
+                  <span className={`block truncate pl-1 text-[11px] tabular-nums ${tone(top!.weight, topTarget(c.target))}`}>{logged.map(setText).join("  ")}</span>
+                )}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
 export default function BoardView({
@@ -35,7 +90,6 @@ export default function BoardView({
   boards: { id: number; name: string; startDay: string; weeks: number }[];
 }) {
   const [edit, setEdit] = useState<Edit>(null);
-  const cols = { gridTemplateColumns: `repeat(${board.weeks}, minmax(46px, 1fr))` };
 
   return (
     <>
@@ -53,29 +107,7 @@ export default function BoardView({
               <span className="font-semibold">{l.name}</span>
               <span className="text-xs text-zinc-500">Edit</span>
             </button>
-            <div className="-mx-1 overflow-x-auto px-1">
-              <div className="grid gap-1" style={cols}>
-                {l.cells.map((c, i) => {
-                  const w = i + 1;
-                  const top = actuals[l.id]?.[i] ?? null;
-                  const t = topTarget(c.target);
-                  return (
-                    <button
-                      key={i}
-                      onClick={() => setEdit({ type: "cell", lift: l, week: w })}
-                      className={`rounded-lg px-0.5 pb-1.5 pt-1 text-center active:bg-white/10 ${w === week ? "bg-lime-400/10 ring-1 ring-lime-400/50" : "bg-white/[0.04]"}`}
-                    >
-                      <p className={`text-[10px] font-medium ${w === week ? "text-lime-400" : "text-zinc-500"}`}>W{w}</p>
-                      <p className="truncate text-[11px] text-zinc-400">{c.scheme || "·"}</p>
-                      <p className="text-[15px] font-bold leading-tight tabular-nums">{t ?? <span className="text-zinc-700">–</span>}</p>
-                      <p className={`truncate text-[10px] tabular-nums ${tone(top, c)}`}>
-                        {top ? `${top.weight}${top.reps ? `×${top.reps}` : ""}` : w < week ? <span className="text-zinc-700">–</span> : " "}
-                      </p>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            <LiftWeeks lift={l} tops={actuals[l.id] ?? []} week={week} onTap={(w) => setEdit({ type: "cell", lift: l, week: w })} />
           </section>
         ))}
       </div>
@@ -85,7 +117,7 @@ export default function BoardView({
       </button>
 
       <p className="mt-3 px-1 text-xs leading-relaxed text-zinc-500">
-        Each week shows the scheme, the target (heaviest weight) and underneath the heaviest set you logged that week:{" "}
+        Each week shows the target for every set (reps × kg) and underneath what you logged for that set:{" "}
         <span className="text-lime-400">hit</span>, <span className="text-amber-400">close</span>, <span className="text-rose-400">short</span>.
       </p>
 

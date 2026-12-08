@@ -4,7 +4,14 @@ export type Cell = { scheme: string; target: string };
 export type BoardLift = { id: string; name: string; match: string[]; cells: Cell[] };
 export type Board = { id: number; name: string; startDay: string; weeks: number; lifts: BoardLift[] };
 /** Heaviest set logged for a lift in one week. */
-export type Top = { weight: number; reps: number | null; day: string; sets: string };
+export type Top = {
+  weight: number;
+  reps: number | null;
+  day: string;
+  sets: string;
+  /** Every set of the session that held the heaviest set, in order. */
+  list: { weight: number | null; reps: number | null }[];
+};
 
 export const DEFAULT_LIFTS = ["Squat", "Bench press", "Deadlift", "Power clean"];
 

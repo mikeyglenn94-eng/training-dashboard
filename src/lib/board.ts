@@ -72,7 +72,9 @@ export async function boardActuals(b: Board): Promise<Record<string, (Top | null
           if (s.weight == null) continue;
           const cur = out[l.id][w];
           if (!cur || s.weight > cur.weight || (s.weight === cur.weight && (s.reps ?? 0) > (cur.reps ?? 0)))
-            out[l.id][w] = { weight: s.weight, reps: s.reps ?? null, day: r.day, sets: e.sets.map((x) => `${x.weight ?? "BW"}×${x.reps ?? "?"}`).join(", ") };
+            out[l.id][w] = { weight: s.weight, reps: s.reps ?? null, day: r.day, sets: e.sets.map((x) => `${x.weight ?? "BW"}×${x.reps ?? "?"}`).join(", "),
+              list: e.sets.filter((x) => x.weight != null || x.reps != null).map((x) => ({ weight: x.weight ?? null, reps: x.reps ?? null })),
+            };
         }
       }
     }
