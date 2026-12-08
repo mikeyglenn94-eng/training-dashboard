@@ -1,13 +1,12 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { cellSets, counts, topTarget, type Board, type BoardLift, type Top } from "@/lib/board-core";
 import { deleteBoard, deleteLift, moveLift, newBoard, saveBoardInfo, saveCell, saveLift } from "@/app/strength/actions";
 
 type Edit =
-  | { type: "cell"; lift: BoardLift; week: number }
   | { type: "lift"; lift: BoardLift | null }
   | { type: "board" }
   | null;
@@ -76,6 +75,105 @@ function LiftWeeks({ lift, tops, week, onTap }: { lift: BoardLift; tops: (Top | 
   );
 }
 
+/**
+ * Inline editor for one lift: scheme and target boxes for every week, saved as you leave each box.
+ * Enter jumps to the next box; the arrow copies a week to all the weeks after it.
+ */
+function LiftEditor({
+  lift,
+  week,
+  focusWeek,
+  save,
+}: {
+  lift: BoardLift;
+  week: number;
+  focusWeek: number;
+  save: (week: number, cell: { scheme: string; target: string }, rest: boolean) => void;
+}) {
+  const [cells, setCells] = useState(lift.cells.map((c) => ({ ...c })));
+  const saved = useRef(lift.cells.map((c) => ({ ...c })));
+  const box = useRef<HTMLDivElement>(null);
+  const commit = (i: number) => {
+    const c = { scheme: cells[i].scheme.trim(), target: cells[i].target.trim() };
+    if (c.scheme === saved.current[i].scheme && c.target === saved.current[i].target) return;
+    saved.current[i] = c;
+    save(i + 1, c, false);
+  };
+  const copyDown = (i: number) => {
+    const c = { scheme: cells[i].scheme.trim(), target: cells[i].target.trim() };
+    setCells((cs) => cs.map((x, j) => (j >= i ? { ...c } : x)));
+    for (let j = i; j < cells.length; j++) saved.current[j] = { ...c };
+    save(i + 1, c, true);
+  };
+  const next = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    const all = [...(box.current?.querySelectorAll("input") ?? [])];
+    const k = all.indexOf(e.currentTarget);
+    (all[k + 1] ?? e.currentTarget).focus();
+    if (!all[k + 1]) e.currentTarget.blur();
+  };
+  const set = (i: number, field: "scheme" | "target", v: string) => setCells((cs) => cs.map((x, j) => (j === i ? { ...x, [field]: v } : x)));
+  return (
+    <div ref={box} className="space-y-1">
+      <div className="grid grid-cols-[1.75rem_1fr_1.25fr_2rem] gap-1 px-0.5 text-[10px] uppercase tracking-wider text-zinc-500">
+        <span />
+        <span className="pl-1">Scheme</span>
+        <span className="pl-1">Target kg</span>
+        <span />
+      </div>
+      {cells.map((c, i) => {
+        const w = i + 1;
+        return (
+          <div key={i} className={`grid grid-cols-[1.75rem_1fr_1.25fr_2rem] items-center gap-1 rounded-lg p-0.5 ${w === week ? "bg-lime-400/10" : ""}`}>
+            <span className={`text-center text-[11px] font-semibold ${w === week ? "text-lime-400" : "text-zinc-500"}`}>W{w}</span>
+            <input
+              value={c.scheme}
+              onChange={(e) => set(i, "scheme", e.target.value)}
+              onBlur={() => commit(i)}
+              onKeyDown={next}
+              autoFocus={w === focusWeek}
+              placeholder={i === 0 ? "5x5" : cells[i - 1].scheme || "5x5"}
+              enterKeyHint="next"
+              maxLength={40}
+              className="min-w-0 rounded-lg bg-white/[0.06] px-2 py-1.5 text-base tabular-nums outline-none placeholder:text-zinc-700 focus:bg-white/10 focus:ring-1 focus:ring-lime-400/60"
+            />
+            <input
+              value={c.target}
+              onChange={(e) => set(i, "target", e.target.value)}
+              onBlur={() => commit(i)}
+              onKeyDown={next}
+              placeholder={i === 0 ? "100 or 80/90/100" : cells[i - 1].target || "kg"}
+              enterKeyHint="next"
+              inputMode="decimal"
+              maxLength={40}
+              className="min-w-0 rounded-lg bg-white/[0.06] px-2 py-1.5 text-base tabular-nums outline-none placeholder:text-zinc-700 focus:bg-white/10 focus:ring-1 focus:ring-lime-400/60"
+            />
+            {w < cells.length ? (
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => copyDown(i)}
+                disabled={!c.scheme.trim() && !c.target.trim()}
+                className="flex h-8 items-center justify-center rounded-lg text-zinc-400 active:bg-white/10 disabled:opacity-20"
+                aria-label={`Copy week ${w} to the weeks after`}
+                title="Copy to the weeks after"
+              >
+                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 4v13M6 11l6 6 6-6M5 21h14" />
+                </svg>
+              </button>
+            ) : (
+              <span />
+            )}
+          </div>
+        );
+      })}
+      <p className="px-1 pt-1 text-xs text-zinc-500">Saves as you go. ↓ copies a week to the rest of the block.</p>
+    </div>
+  );
+}
+
 export default function BoardView({
   board,
   actuals,
@@ -90,11 +188,26 @@ export default function BoardView({
   boards: { id: number; name: string; startDay: string; weeks: number }[];
 }) {
   const [edit, setEdit] = useState<Edit>(null);
+  // Inline editing: one lift at a time, saved field by field (in order, so saves never overwrite each other).
+  const [editing, setEditing] = useState<{ lift: string; week: number } | null>(null);
+  const [saving, setSaving] = useState<"" | "saving" | "saved" | "failed">("");
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const pending = useRef(0);
+  const enqueue = (fn: () => Promise<unknown>) => {
+    pending.current++;
+    setSaving("saving");
+    queue.current = queue.current
+      .then(fn)
+      .then(() => --pending.current || setSaving("saved"))
+      .catch(() => (pending.current--, setSaving("failed")));
+  };
 
   return (
     <>
       <div className="mb-3 flex items-center justify-between">
-        <p className="text-sm text-zinc-400">Tap a week to set the scheme and target.</p>
+        <p className="text-sm text-zinc-400">
+          {saving === "saving" ? "Saving…" : saving === "saved" ? "Saved" : saving === "failed" ? <span className="text-rose-400">Couldn&apos;t save, try again</span> : "Tap a week to fill it in."}
+        </p>
         <button onClick={() => setEdit({ type: "board" })} className="text-sm font-medium text-lime-400">
           Block
         </button>
@@ -103,11 +216,31 @@ export default function BoardView({
       <div className="space-y-3">
         {board.lifts.map((l) => (
           <section key={l.id} className="card">
-            <button onClick={() => setEdit({ type: "lift", lift: l })} className="mb-2.5 flex w-full items-baseline justify-between text-left">
-              <span className="font-semibold">{l.name}</span>
-              <span className="text-xs text-zinc-500">Edit</span>
-            </button>
-            <LiftWeeks lift={l} tops={actuals[l.id] ?? []} week={week} onTap={(w) => setEdit({ type: "cell", lift: l, week: w })} />
+            <div className="mb-2.5 flex items-baseline justify-between">
+              <button onClick={() => setEdit({ type: "lift", lift: l })} className="font-semibold">
+                {l.name}
+              </button>
+              {editing?.lift === l.id ? (
+                <button onClick={() => setEditing(null)} className="rounded-lg bg-lime-400 px-3 py-1 text-sm font-semibold text-zinc-950">
+                  Done
+                </button>
+              ) : (
+                <button onClick={() => setEditing({ lift: l.id, week: Math.min(Math.max(week, 1), board.weeks) })} className="text-sm text-lime-400">
+                  Edit
+                </button>
+              )}
+            </div>
+            {editing?.lift === l.id ? (
+              <LiftEditor
+                key={l.id}
+                lift={l}
+                week={week}
+                focusWeek={editing.week}
+                save={(w, cell, rest) => enqueue(() => saveCell(board.id, l.id, w, cell, rest))}
+              />
+            ) : (
+              <LiftWeeks lift={l} tops={actuals[l.id] ?? []} week={week} onTap={(w) => setEditing({ lift: l.id, week: w })} />
+            )}
           </section>
         ))}
       </div>
@@ -121,9 +254,6 @@ export default function BoardView({
         <span className="text-lime-400">hit</span>, <span className="text-amber-400">close</span>, <span className="text-rose-400">short</span>.
       </p>
 
-      {edit?.type === "cell" && (
-        <CellSheet board={board} lift={edit.lift} week={edit.week} top={actuals[edit.lift.id]?.[edit.week - 1] ?? null} onClose={() => setEdit(null)} />
-      )}
       {edit?.type === "lift" && <LiftSheet board={board} lift={edit.lift} names={names} onClose={() => setEdit(null)} />}
       {edit?.type === "board" && <BoardSheet board={board} boards={boards} onClose={() => setEdit(null)} />}
     </>
@@ -151,62 +281,6 @@ function Sheet({ title, onClose, children }: { title: string; onClose: () => voi
         {children}
       </div>
     </div>
-  );
-}
-
-function CellSheet({ board, lift, week, top, onClose }: { board: Board; lift: BoardLift; week: number; top: Top | null; onClose: () => void }) {
-  const c = lift.cells[week - 1] ?? { scheme: "", target: "" };
-  const [scheme, setScheme] = useState(c.scheme);
-  const [target, setTarget] = useState(c.target);
-  const [rest, setRest] = useState(false);
-  const [pending, start] = useTransition();
-  const prev = week > 1 ? lift.cells[week - 2] : null;
-  const save = () =>
-    start(async () => {
-      await saveCell(board.id, lift.id, week, { scheme, target }, rest);
-      onClose();
-    });
-  return (
-    <Sheet title={`${lift.name} · Week ${week}`} onClose={onClose}>
-      <div className="space-y-3">
-        <label className="block text-sm text-zinc-400">
-          Rep scheme
-          <input value={scheme} onChange={(e) => setScheme(e.target.value)} placeholder="e.g. 5x5 or 10/8/6/4" className="input mt-1" maxLength={40} autoFocus />
-        </label>
-        <label className="block text-sm text-zinc-400">
-          Target kg
-          <input value={target} onChange={(e) => setTarget(e.target.value)} placeholder="e.g. 100, or per set 80/90/100/110" className="input mt-1" maxLength={40} inputMode="text" />
-        </label>
-        {prev && (prev.scheme || prev.target) && !scheme && !target && (
-          <button type="button" onClick={() => (setScheme(prev.scheme), setTarget(prev.target))} className="text-sm text-lime-400">
-            Same as week {week - 1} ({[prev.scheme, prev.target].filter(Boolean).join(" @ ")})
-          </button>
-        )}
-        {week < board.weeks && (
-          <label className="flex items-center gap-2 text-sm text-zinc-300">
-            <input type="checkbox" checked={rest} onChange={(e) => setRest(e.target.checked)} className="h-4 w-4 accent-lime-400" />
-            Copy to weeks {week + 1}–{board.weeks} too
-          </label>
-        )}
-        <div className="rounded-xl bg-white/5 px-3 py-2.5 text-sm">
-          <p className="text-zinc-400">Logged this week</p>
-          {top ? (
-            <p className="mt-0.5">
-              <span className="font-semibold">
-                {top.weight} kg{top.reps ? ` × ${top.reps}` : ""}
-              </span>{" "}
-              <span className="text-zinc-500">heaviest, {fmtDay(top.day)}</span>
-              <span className="mt-0.5 block text-zinc-400">{top.sets}</span>
-            </p>
-          ) : (
-            <p className="mt-0.5 text-zinc-500">Nothing yet</p>
-          )}
-        </div>
-        <button onClick={save} disabled={pending} className="btn-primary w-full disabled:opacity-50">
-          {pending ? "Saving…" : "Save"}
-        </button>
-      </div>
-    </Sheet>
   );
 }
 
