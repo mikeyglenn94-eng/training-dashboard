@@ -1,6 +1,7 @@
 import Shell from "@/components/Shell";
 import MetricPicker from "@/components/trends/MetricPicker";
 import Overview from "@/components/trends/Overview";
+import CompareView from "@/components/trends/CompareView";
 import RunningView from "@/components/trends/RunningView";
 import StrengthView from "@/components/trends/StrengthView";
 import WeightView from "@/components/trends/WeightView";
@@ -12,6 +13,7 @@ export const metadata = { title: "Trends" };
 
 const HELP: Record<MetricId, HelpKey> = {
   overview: "progress",
+  compare: "compare",
   running: "running",
   strength: "strength",
   weight: "weight",
@@ -31,6 +33,7 @@ export default async function Trends({ searchParams }: PageProps<"/trends">) {
     <Shell help={HELP[metric]} title="Trends">
       <MetricPicker value={metric} />
       {metric === "overview" && <Overview />}
+      {metric === "compare" && <CompareView range={one(sp.range)} />}
       {metric === "running" && <RunningView />}
       {metric === "strength" && <StrengthView lift={one(sp.lift)} />}
       {metric === "weight" && <WeightView range={one(sp.range)} />}

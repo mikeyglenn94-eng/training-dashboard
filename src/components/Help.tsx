@@ -141,6 +141,22 @@ export const HELP = {
       },
     ],
   },
+  compare: {
+    title: "Compare",
+    intro: "Put several trends on one chart to see how they move together, e.g. strength, strain and weight.",
+    parts: [
+      {
+        h: "Using it",
+        items: [
+          "Tap the names to switch lines on and off.",
+          "Each line has its own scale, so you're comparing the shape: when one goes up, what does the other do?",
+          "Tap or slide along the chart to read every line's real value on that day.",
+          "Recovery, strain, sleep and km are 7-day averages (km is the 7-day total) so the lines aren't too jumpy.",
+          "Pick 1M, 3M, 6M or 1Y to change the range.",
+        ],
+      },
+    ],
+  },
   running: {
     title: "Running trend",
     intro: "How your running is going over the last 6 months.",

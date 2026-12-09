@@ -7,6 +7,7 @@ import { addDays, diffDays, today } from "./dates";
 
 export const METRICS = [
   { id: "overview", label: "Goals & review" },
+  { id: "compare", label: "Compare" },
   { id: "running", label: "Running" },
   { id: "strength", label: "Strength" },
   { id: "weight", label: "Weight" },

@@ -89,6 +89,7 @@ async function describePage(page: string): Promise<string | null> {
     const m = url.searchParams.get("m") ?? "overview";
     const what: Record<string, string> = {
       overview: "his goals and the Coach's 4-week review",
+      compare: "a chart comparing several trends on one chart (strength, running fitness, km, weight, body fat, recovery, strain, sleep; each line on its own scale)",
       running: "running: race estimates, km per week and running fitness (pace for heart rate)",
       strength: url.searchParams.get("lift") ? `the history of one lift (${url.searchParams.get("lift")})` : "strength: the Block lifts trend and each compound lift's est. 1RM",
       weight: "weight and body fat from his Garmin scale, with strength and running performance",
