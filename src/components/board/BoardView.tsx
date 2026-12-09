@@ -327,7 +327,7 @@ function LiftSheet({ board, lift, names, onClose }: { board: Board; lift: BoardL
               Move down
             </button>
             <button
-              onClick={() => confirm(`Remove ${lift.name} from the board?`) && run(() => deleteLift(board.id, lift.id))}
+              onClick={() => confirm(`Remove ${lift.name} from the block?`) && run(() => deleteLift(board.id, lift.id))}
               className="flex-1 rounded-xl border border-rose-400/30 py-2 text-sm text-rose-400"
             >
               Remove

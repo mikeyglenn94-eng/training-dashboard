@@ -60,7 +60,7 @@ export default async function Schedule({ searchParams }: PageProps<"/schedule">)
     }));
 
   return (
-    <Shell title={title} subtitle="Training schedule">
+    <Shell help="schedule" title={title} subtitle="Training schedule">
       <Calendar
         view={view}
         date={date}

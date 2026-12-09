@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { autosaveStrength, deleteStrength, saveStrength } from "@/app/actions";
 import type { Exercise, SetEntry } from "@/lib/data";
@@ -9,9 +9,14 @@ import { nameKey } from "@/lib/board-core";
 import type { Hint } from "@/lib/board";
 
 type Row = { weight: string; reps: string };
-type Draft = { planName?: string; name: string; note: string; target: string; repsHint: string; weightHint: string; repsList?: string[]; sets: Row[] };
+type Draft = { uid: string; planName?: string; name: string; note: string; target: string; repsHint: string; weightHint: string; repsList?: string[]; sets: Row[] };
+
+/** A stable id per exercise card, so dragging and open notes follow the card, not its position. */
+let seq = 0;
+const newUid = () => `x${++seq}`;
 
 const fromLogged = (e: Exercise, plan?: PlannedExercise): Draft => ({
+  uid: newUid(),
   planName: plan?.name,
   name: e.name,
   note: e.note ?? "",
@@ -23,6 +28,7 @@ const fromLogged = (e: Exercise, plan?: PlannedExercise): Draft => ({
 });
 
 const fromPlan = (p: PlannedExercise): Draft => ({
+  uid: newUid(),
   planName: p.name,
   name: p.name,
   note: "",
@@ -35,7 +41,7 @@ const fromPlan = (p: PlannedExercise): Draft => ({
 
 const key = (n: string) => n.trim().toLowerCase();
 
-const blank = (): Draft => ({ name: "", note: "", target: "", repsHint: "", weightHint: "", sets: [{ weight: "", reps: "" }] });
+const blank = (): Draft => ({ uid: newUid(), name: "", note: "", target: "", repsHint: "", weightHint: "", sets: [{ weight: "", reps: "" }] });
 
 export default function StrengthForm({
   logged,
@@ -48,7 +54,7 @@ export default function StrengthForm({
   last,
   blockPlan = {},
 }: {
-  logged?: { id: number; notes: string; exercises: Exercise[]; skipped?: string[] };
+  logged?: { id: number; notes: string; exercises: Exercise[]; skipped?: string[]; order?: string[] };
   plan: PlannedExercise[];
   plannedId?: number;
   title: string;
@@ -62,7 +68,7 @@ export default function StrengthForm({
   const [exercises, setExercises] = useState<Draft[]>(() => {
     const skipped = new Set(logged?.skipped ?? []);
     const shown = plan.filter((p) => !skipped.has(key(p.name)) || logged?.exercises.some((x) => key(x.name) === key(p.name)));
-    if (!logged?.exercises.length) return shown.length ? shown.map(fromPlan) : [blank()];
+    if (!logged) return shown.length ? shown.map(fromPlan) : [blank()];
     // Show the plan with what was logged filled in, keeping any empty planned sets.
     // Planned exercises that were removed (or renamed) stay away.
     const merged = shown.map((p) => {
@@ -73,10 +79,17 @@ export default function StrengthForm({
       return d;
     });
     const extras = logged.exercises.filter((e) => !plan.some((p) => key(p.name) === key(e.name))).map((e) => fromLogged(e));
-    return [...merged, ...extras];
+    // Exercises added but not logged yet aren't in the log, only in the saved order: bring them back.
+    const order = logged.order ?? [];
+    const all = [...merged, ...extras];
+    for (const n of order) if (!all.some((d) => key(d.name) === key(n))) all.push({ ...blank(), name: n });
+    // The order they were dragged into, if any (exercises it doesn't mention keep their place at the end).
+    const keys = order.map(key);
+    const at = (d: Draft) => (keys.includes(key(d.name)) ? keys.indexOf(key(d.name)) : Infinity);
+    return all.length ? all.sort((a, b) => at(a) - at(b)) : [blank()];
   });
 
-  const [openNotes, setOpenNotes] = useState<Set<number>>(new Set());
+  const [openNotes, setOpenNotes] = useState<Set<string>>(new Set());
   const update = (i: number, fn: (d: Draft) => Draft) =>
     setExercises((xs) => xs.map((x, j) => (j === i ? fn(x) : x)));
   const setRow = (i: number, k: number, patch: Partial<Row>) =>
@@ -92,6 +105,7 @@ export default function StrengthForm({
   const skippedJson = JSON.stringify(skipped);
   const toSave = exercises.map((e) => ({ planName: e.planName, name: e.name, note: e.note.trim() || undefined, sets: e.sets.map((s) => ({ weight: s.weight, reps: s.reps })) }));
   const payload = JSON.stringify(toSave);
+  const orderJson = JSON.stringify(exercises.map((e) => e.name.trim()).filter(Boolean));
 
   // ---- Autosave ----
   // Every change is kept on the phone straight away, then saved to the app a moment later.
@@ -99,7 +113,7 @@ export default function StrengthForm({
   const [savedId, setSavedId] = useState<number | undefined>(logged?.id);
   const [status, setStatus] = useState<"idle" | "saving" | "saved" | "offline">("idle");
   const draftKey = `strength-draft-${plannedId ?? day}`;
-  const latest = useRef({ exercises: toSave, notes, skipped });
+  const latest = useRef({ exercises: toSave, notes, skipped, order: JSON.parse(orderJson) as string[] });
   const idRef = useRef(savedId);
   const version = useRef(0); // bumps on every edit
   const savedVersion = useRef(0);
@@ -107,7 +121,7 @@ export default function StrengthForm({
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const stopped = useRef(false);
   const retry = useRef<() => void>(() => {});
-  const lastSeen = useRef(payload + "\u0000" + notes + "\u0000" + skippedJson);
+  const lastSeen = useRef(payload + "\u0000" + notes + "\u0000" + skippedJson + "\u0000" + orderJson);
 
   const saveNow = useCallback(() => {
     clearTimeout(timer.current);
@@ -125,6 +139,7 @@ export default function StrengthForm({
           notes: latest.current.notes,
           exercises: latest.current.exercises,
           skipped: latest.current.skipped,
+          order: latest.current.order,
         });
         if (id) {
           idRef.current = id;
@@ -146,7 +161,7 @@ export default function StrengthForm({
       }
     });
     return chain.current;
-  }, [plannedId, day, title, draftKey]);
+  }, [plannedId, day, title, draftKey, setStatus, setSavedId]);
   useEffect(() => {
     retry.current = () => void saveNow();
   }, [saveNow]);
@@ -160,7 +175,7 @@ export default function StrengthForm({
     setExercises((xs) =>
       draft.exercises.map((e) => {
         const p = xs.find((x) => key(x.name) === key(e.name) || (e.planName && x.planName && key(x.planName) === key(e.planName))) ?? blank();
-        return { ...p, planName: e.planName ?? p.planName, name: e.name, note: e.note ?? p.note, sets: e.sets.length ? e.sets : p.sets };
+        return { ...p, uid: newUid(), planName: e.planName ?? p.planName, name: e.name, note: e.note ?? p.note, sets: e.sets.length ? e.sets : p.sets };
       }),
     );
     setNotes(draft.notes ?? "");
@@ -168,16 +183,16 @@ export default function StrengthForm({
 
   // On every edit: keep a phone copy now, save to the app shortly after.
   useEffect(() => {
-    latest.current = { exercises: JSON.parse(payload), notes, skipped: JSON.parse(skippedJson) };
+    latest.current = { exercises: JSON.parse(payload), notes, skipped: JSON.parse(skippedJson), order: JSON.parse(orderJson) };
     // Only real changes count (not just opening the page).
-    const snap = payload + "\u0000" + notes + "\u0000" + skippedJson;
+    const snap = payload + "\u0000" + notes + "\u0000" + skippedJson + "\u0000" + orderJson;
     if (snap === lastSeen.current || stopped.current) return;
     lastSeen.current = snap;
     version.current += 1;
     try { localStorage.setItem(draftKey, JSON.stringify(latest.current)); } catch {}
     clearTimeout(timer.current);
     timer.current = setTimeout(saveNow, 800);
-  }, [payload, notes, skippedJson, draftKey, saveNow]);
+  }, [payload, notes, skippedJson, orderJson, draftKey, saveNow]);
 
   // Save straight away when the phone is locked, the app is switched, or the page is left.
   useEffect(() => {
@@ -193,6 +208,113 @@ export default function StrengthForm({
       flush();
     };
   }, [saveNow]);
+
+  // ---- Drag to reorder ----
+  // Press the ⠿ handle: every card shrinks to one line so the whole list fits, the card follows the
+  // finger, and the others make room. Cards are only re-ordered visually (CSS order) while dragging,
+  // so the element under the finger never moves in the page (iOS would drop the touch); the new
+  // order is saved on release.
+  const listRef = useRef<HTMLDivElement>(null);
+  const cards = useRef(new Map<string, HTMLElement>());
+  const [preview, setPreview] = useState<string[] | null>(null); // uids in the order shown while dragging
+  const [lifted, setLifted] = useState<string | null>(null);
+  const drag = useRef<{ uid: string; y: number; frame: number } | null>(null);
+  const dropped = useRef<string | null>(null);
+  const previewRef = useRef(preview);
+  useEffect(() => {
+    previewRef.current = preview;
+  }, [preview]);
+
+  /** Put the dragged card under the finger: its resting place, shifted by where the finger is. */
+  const place = useCallback(() => {
+    const d = drag.current;
+    const el = d && cards.current.get(d.uid);
+    if (!d || !el || !listRef.current) return;
+    const y = d.y - listRef.current.getBoundingClientRect().top;
+    el.style.transform = `translateY(${y - (el.offsetTop + el.offsetHeight / 2)}px)`;
+  }, []);
+
+  /** Where the dragged card belongs: after every other card whose middle is above the finger. */
+  const reorder = useCallback(() => {
+    const d = drag.current;
+    const order = previewRef.current;
+    if (!d || !order || !listRef.current) return;
+    const y = d.y - listRef.current.getBoundingClientRect().top;
+    const others = order.filter((u) => u !== d.uid);
+    const at = others.filter((u) => {
+      const el = cards.current.get(u);
+      return el && el.offsetTop + el.offsetHeight / 2 < y;
+    }).length;
+    if (order.indexOf(d.uid) !== at) {
+      const next = [...others.slice(0, at), d.uid, ...others.slice(at)];
+      previewRef.current = next;
+      setPreview(next);
+    }
+    place();
+  }, [place]);
+
+  useLayoutEffect(() => place(), [preview, place]);
+
+  const startDrag = (uid: string, e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0 || exercises.length < 2) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const order = exercises.map((x) => x.uid);
+    previewRef.current = order;
+    setPreview(order);
+    drag.current = { uid, y: e.clientY, frame: 0 };
+    setLifted(uid);
+    // Scroll the page when the finger is near the top or bottom edge.
+    const tick = () => {
+      const d = drag.current;
+      if (!d) return;
+      const edge = d.y < 90 ? -10 : d.y > window.innerHeight - 110 ? 10 : 0;
+      if (edge) {
+        window.scrollBy(0, edge);
+        reorder();
+      }
+      d.frame = requestAnimationFrame(tick);
+    };
+    drag.current.frame = requestAnimationFrame(tick);
+  };
+
+  const moveDrag = (e: React.PointerEvent) => {
+    if (!drag.current) return;
+    drag.current.y = e.clientY;
+    reorder();
+  };
+
+  const endDrag = () => {
+    const d = drag.current;
+    if (!d) return;
+    cancelAnimationFrame(d.frame);
+    drag.current = null;
+    const el = cards.current.get(d.uid);
+    if (el) el.style.transform = "";
+    const order = previewRef.current;
+    if (order) setExercises((xs) => order.map((u) => xs.find((x) => x.uid === u)!).filter(Boolean));
+    dropped.current = d.uid;
+    previewRef.current = null;
+    setPreview(null);
+    setLifted(null);
+  };
+
+  // After a drop the cards open up again: keep the one just moved in view.
+  useLayoutEffect(() => {
+    if (preview || !dropped.current) return;
+    cards.current.get(dropped.current)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    dropped.current = null;
+  }, [preview]);
+
+  /** Arrow keys on the handle move a card one place (for a keyboard). */
+  const nudge = (i: number, by: number) =>
+    setExercises((xs) => {
+      const j = i + by;
+      if (j < 0 || j >= xs.length) return xs;
+      const next = [...xs];
+      [next[i], next[j]] = [next[j], next[i]];
+      return next;
+    });
 
   return (
     <form
@@ -212,19 +334,60 @@ export default function StrengthForm({
       <input type="hidden" name="back" value={back} />
       <input type="hidden" name="exercises" value={payload} />
       <input type="hidden" name="skipped" value={skippedJson} />
+      <input type="hidden" name="order" value={orderJson} />
 
       <datalist id="exercise-names">
         {names.map((n) => <option key={n} value={n} />)}
       </datalist>
 
+      <div ref={listRef} className="relative flex flex-col gap-3">
       {exercises.map((ex, i) => {
         const prev = last[ex.name.trim().toLowerCase()];
         const hint = blockPlan[nameKey(ex.name)];
         const bp = hint?.sets.length ? hint.sets : undefined;
         const empty = ex.sets.every((x) => x.weight === "" && x.reps === "");
+        const compact = !!preview;
+        const isLifted = lifted === ex.uid;
+        const done = ex.sets.filter((x) => x.weight !== "" || x.reps !== "").length;
         return (
-          <section key={i} className="card space-y-2.5">
-            <div className="flex items-start gap-2">
+          <section
+            key={ex.uid}
+            ref={(el) => {
+              if (el) cards.current.set(ex.uid, el);
+              else cards.current.delete(ex.uid);
+            }}
+            style={preview ? { order: preview.indexOf(ex.uid) } : undefined}
+            className={`card ${compact ? "py-2.5" : "space-y-2.5"} ${isLifted ? "relative z-10 shadow-2xl shadow-black/60 ring-1 ring-lime-400/60" : ""}`}
+          >
+            <div className={`flex gap-2 ${compact ? "items-center" : "items-start"}`}>
+              {exercises.length > 1 && (
+                <button
+                  type="button"
+                  onPointerDown={(e) => startDrag(ex.uid, e)}
+                  onPointerMove={moveDrag}
+                  onPointerUp={endDrag}
+                  onPointerCancel={endDrag}
+                  onLostPointerCapture={endDrag}
+                  onKeyDown={(e) => {
+                    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+                      e.preventDefault();
+                      nudge(i, e.key === "ArrowUp" ? -1 : 1);
+                    }
+                  }}
+                  aria-label={`Move ${ex.name || "exercise"} (drag, or use the arrow keys)`}
+                  className={`-ml-1 flex w-7 shrink-0 touch-none select-none items-center justify-center rounded-lg text-lg leading-none ${isLifted ? "cursor-grabbing text-lime-400" : "cursor-grab text-zinc-600 active:text-zinc-300"} h-8`}
+                >
+                  ⠿
+                </button>
+              )}
+              {compact ? (
+                <p className="min-w-0 flex-1 truncate font-semibold">
+                  {ex.name || "New exercise"}
+                  <span className="ml-2 text-sm font-normal text-zinc-500">
+                    {done ? `${done}/${ex.sets.length} sets` : `${ex.sets.length} ${ex.sets.length === 1 ? "set" : "sets"}`}
+                  </span>
+                </p>
+              ) : (
               <div className="min-w-0 flex-1">
                 <input
                   value={ex.name}
@@ -235,16 +398,16 @@ export default function StrengthForm({
                   maxLength={80}
                 />
                 {ex.target && <p className="text-sm text-lime-400/90">Target {ex.target}</p>}
-                {ex.note === "" && !openNotes.has(i) ? (
-                  <button type="button" onClick={() => setOpenNotes((o) => new Set(o).add(i))} className="mt-0.5 text-sm text-zinc-500 active:text-zinc-300">
+                {ex.note === "" && !openNotes.has(ex.uid) ? (
+                  <button type="button" onClick={() => setOpenNotes((o) => new Set(o).add(ex.uid))} className="mt-0.5 text-sm text-zinc-500 active:text-zinc-300">
                     + Note
                   </button>
                 ) : (
                   <textarea
                     value={ex.note}
-                    autoFocus={openNotes.has(i) && ex.note === ""}
+                    autoFocus={openNotes.has(ex.uid) && ex.note === ""}
                     onChange={(e) => update(i, (d) => ({ ...d, note: e.target.value }))}
-                    onBlur={() => ex.note.trim() === "" && setOpenNotes((o) => { const n = new Set(o); n.delete(i); return n; })}
+                    onBlur={() => ex.note.trim() === "" && setOpenNotes((o) => { const n = new Set(o); n.delete(ex.uid); return n; })}
                     rows={Math.min(4, Math.max(1, Math.ceil(ex.note.length / 38)))}
                     placeholder="Note, e.g. felt strong, belt on last set"
                     className="mt-1.5 w-full resize-none rounded-lg bg-white/5 px-2.5 py-1.5 text-sm text-zinc-200 outline-none placeholder:text-zinc-600 focus:bg-white/10"
@@ -252,17 +415,20 @@ export default function StrengthForm({
                   />
                 )}
               </div>
-              <button
-                type="button"
-                onClick={() => setExercises((xs) => (xs.length > 1 ? xs.filter((_, j) => j !== i) : [blank()]))}
-                className="px-1 text-xl text-zinc-600 active:text-rose-400"
-                aria-label="Remove exercise"
-              >
-                ×
-              </button>
+              )}
+              {!compact && (
+                <button
+                  type="button"
+                  onClick={() => setExercises((xs) => (xs.length > 1 ? xs.filter((_, j) => j !== i) : [blank()]))}
+                  className="px-1 text-xl text-zinc-600 active:text-rose-400"
+                  aria-label="Remove exercise"
+                >
+                  ×
+                </button>
+              )}
             </div>
 
-            {hint && (
+            {!compact && hint && (
               <div className="flex items-center justify-between gap-2 text-sm text-zinc-400">
                 <span className="truncate">{hint.label}</span>
                 {empty && bp && (
@@ -277,7 +443,7 @@ export default function StrengthForm({
               </div>
             )}
 
-            {prev && prev.day !== day && (
+            {!compact && prev && prev.day !== day && (
               <div className="flex items-center justify-between gap-2 text-sm text-zinc-400">
                 <span className="min-w-0">
                   <span className="block truncate">Last time: {prev.sets.map((s) => `${s.weight ?? "BW"}×${s.reps ?? "?"}`).join(", ")}</span>
@@ -298,6 +464,8 @@ export default function StrengthForm({
               </div>
             )}
 
+            {!compact && (
+            <>
             <div className="grid grid-cols-[2rem_1fr_1fr_2rem] items-center gap-2 text-xs text-zinc-500">
               <span className="text-center">Set</span>
               <span>kg</span>
@@ -375,9 +543,12 @@ export default function StrengthForm({
                 + Add set
               </button>
             </div>
+            </>
+            )}
           </section>
         );
       })}
+      </div>
 
       <button type="button" onClick={() => setExercises((xs) => [...xs, blank()])} className="btn-ghost w-full">
         + Add exercise

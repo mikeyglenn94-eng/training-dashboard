@@ -94,7 +94,7 @@ export async function boardHintsFor(day: string, names: string[]): Promise<Recor
   for (const l of b.lifts) {
     const c = l.cells[w - 1];
     if (!c || (!c.scheme.trim() && !c.target.trim())) continue;
-    const hint = { label: `Board W${w}: ${cellLabel(c)}`, sets: cellSets(c) };
+    const hint = { label: `Block W${w}: ${cellLabel(c)}`, sets: cellSets(c) };
     for (const n of [l.name, ...l.match, ...names.filter((x) => counts(l, x))]) out[nameKey(n)] = hint;
   }
   return out;

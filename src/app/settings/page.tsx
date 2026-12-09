@@ -19,7 +19,7 @@ export default async function Settings({ searchParams }: PageProps<"/settings">)
     : "Never";
 
   return (
-    <Shell title="Settings">
+    <Shell help="settings" title="Settings">
       <section className="card space-y-3">
         <h2 className="label">Strava</h2>
         {strava === "denied" && <p className="text-sm text-rose-400">Strava access was not granted. Tick the box to share activities and try again.</p>}

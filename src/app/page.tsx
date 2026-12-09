@@ -117,7 +117,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const thisName = range === "week" ? "this week" : "this month";
 
   return (
-    <Shell title={greeting} subtitle={label(day, { weekday: "long", day: "numeric", month: "long" })}>
+    <Shell help="home" title={greeting} subtitle={label(day, { weekday: "long", day: "numeric", month: "long" })}>
       {!connected && (
         <Link href="/settings" className="card mb-4 flex items-center justify-between border-orange-500/30 bg-orange-500/10">
           <span>

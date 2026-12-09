@@ -4,9 +4,9 @@ import { boardActuals, currentBoard, endDay, getBoard, listBoards, weekOf } from
 import { exerciseNames } from "@/lib/data";
 import { label, today } from "@/lib/dates";
 
-export const metadata = { title: "Lift board" };
+export const metadata = { title: "Block planner" };
 
-export default async function LiftBoard({ searchParams }: PageProps<"/strength">) {
+export default async function BlockPlanner({ searchParams }: PageProps<"/strength">) {
   const { id } = await searchParams;
   const b = (id && (await getBoard(Number(id)))) || (await currentBoard());
   const [actuals, names, all] = await Promise.all([boardActuals(b), exerciseNames(), listBoards()]);
@@ -16,7 +16,7 @@ export default async function LiftBoard({ searchParams }: PageProps<"/strength">
   const status = week < 1 ? `Starts ${fmt(b.startDay)}` : week > b.weeks ? `Finished ${fmt(endDay(b))}` : `Week ${week} of ${b.weeks}`;
 
   return (
-    <Shell title={b.name} subtitle={`${status} · ${fmt(b.startDay)} – ${fmt(endDay(b))}`}>
+    <Shell help="block" title="Block planner" subtitle={`${b.name} · ${status} · ${fmt(b.startDay)} – ${fmt(endDay(b))}`}>
       <BoardView
         board={b}
         actuals={actuals}

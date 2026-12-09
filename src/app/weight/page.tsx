@@ -1,6 +1,8 @@
 import Link from "next/link";
 import Shell from "@/components/Shell";
 import TrendChart from "@/components/weight/TrendChart";
+import PerformanceChart, { PerfKey } from "@/components/weight/PerformanceChart";
+import { performance } from "@/lib/performance";
 import { addDays, label, today } from "@/lib/dates";
 import { athleteDataReady } from "@/lib/athletedata";
 import { bodySeries, r1, syncBody, trendOn, type TrendPoint } from "@/lib/body";
@@ -30,7 +32,7 @@ export default async function Weight({ searchParams }: PageProps<"/weight">) {
 
   if (!all.length)
     return (
-      <Shell title="Weight" subtitle="From your Garmin scale">
+      <Shell help="weight" title="Weight" subtitle="From your Garmin scale">
         <div className="card py-10 text-center text-zinc-400">
           {athleteDataReady() ? "No weigh-ins found yet. Step on your Garmin scale and they'll show up here." : "Garmin (AthleteData) isn't connected yet."}
         </div>
@@ -41,10 +43,14 @@ export default async function Weight({ searchParams }: PageProps<"/weight">) {
   const shown = all.filter((p) => p.day >= from);
   const last = all[all.length - 1];
   const start = trendOn(all, from) ?? all[0];
+  // Both charts share these dates so they line up; they start at the first weigh-in in view.
+  const domain: [string, string] = [shown[0]?.day ?? from, today()];
+  const perf = (await performance(domain[0]).catch((e) => (console.error("[performance]", e), null)))?.series ?? [];
+  const perfLast = perf.findLast((p) => p.strength != null || p.running != null);
   const changes = [28, 84].map((d) => ({ d, p: trendOn(all, addDays(today(), -d)) })).filter((c) => c.p && c.p !== last);
 
   return (
-    <Shell title="Weight" subtitle="From your Garmin scale">
+    <Shell help="weight" title="Weight" subtitle="From your Garmin scale">
       <div className="mb-3 flex gap-1 rounded-xl bg-white/5 p-1">
         {RANGES.map((x) => (
           <Link
@@ -82,7 +88,21 @@ export default async function Weight({ searchParams }: PageProps<"/weight">) {
           <h2 className="label">Weight</h2>
           <span className="text-xs text-zinc-500">{signed(last.trend - start.trend, " kg")} in this view</span>
         </div>
-        <TrendChart points={shown.map((p) => ({ day: p.day, v: p.weight, trend: p.trend }))} unit=" kg" />
+        <TrendChart points={shown.map((p) => ({ day: p.day, v: p.weight, trend: p.trend }))} unit=" kg" domain={domain} />
+      </section>
+
+      <section className="card mb-3">
+        <div className="mb-2 flex items-baseline justify-between">
+          <h2 className="label">Performance</h2>
+          <span className="text-xs text-zinc-500">change in this view</span>
+        </div>
+        <PerfKey last={perfLast} />
+        <div className="mt-3">
+          <PerformanceChart points={perf} domain={domain} />
+        </div>
+        <p className="mt-2 text-xs leading-relaxed text-zinc-500">
+          Strength: estimated maxes on your Block planner lifts. Running: estimated 5K (up = faster). After 2 weeks without training a line fades and turns dashed.
+        </p>
       </section>
 
       <section className="card mb-3">
@@ -90,7 +110,7 @@ export default async function Weight({ searchParams }: PageProps<"/weight">) {
           <h2 className="label">Body fat</h2>
           {start.fatTrend != null && last.fatTrend != null && <span className="text-xs text-zinc-500">{signed(last.fatTrend - start.fatTrend, "%")} in this view</span>}
         </div>
-        <TrendChart points={shown.map((p) => ({ day: p.day, v: p.fat, trend: p.fatTrend }))} unit="%" />
+        <TrendChart points={shown.map((p) => ({ day: p.day, v: p.fat, trend: p.fatTrend }))} unit="%" domain={domain} />
       </section>
 
       <p className="mb-4 px-1 text-xs text-zinc-500">

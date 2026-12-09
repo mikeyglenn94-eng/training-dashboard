@@ -3,7 +3,7 @@ import { diffDays, label } from "@/lib/dates";
 type P = { day: string; v: number | null; trend: number | null };
 
 /** Scale readings as dots with the smoothed trend as a line, spaced by date. */
-export default function TrendChart({ points, unit, decimals = 1 }: { points: P[]; unit: string; decimals?: number }) {
+export default function TrendChart({ points, unit, decimals = 1, domain }: { points: P[]; unit: string; decimals?: number; domain?: [string, string] }) {
   const W = 320;
   const H = 150;
   const PAD = 14;
@@ -13,8 +13,10 @@ export default function TrendChart({ points, unit, decimals = 1 }: { points: P[]
   const lo = Math.min(...vals);
   const hi = Math.max(...vals);
   const span = hi - lo || 1;
-  const days = Math.max(1, diffDays(pts[0].day, pts[pts.length - 1].day));
-  const x = (d: string) => PAD + (diffDays(pts[0].day, d) / days) * (W - 2 * PAD);
+  // With a domain, the x axis spans those dates so charts stacked on the page line up.
+  const [d0, d1] = domain ?? [pts[0].day, pts[pts.length - 1].day];
+  const days = Math.max(1, diffDays(d0, d1));
+  const x = (d: string) => PAD + (diffDays(d0, d) / days) * (W - 2 * PAD);
   const y = (v: number) => H - PAD - ((v - lo) / span) * (H - 2 * PAD);
   const line = pts.filter((p) => p.trend != null).map((p) => `${x(p.day).toFixed(1)},${y(p.trend!).toFixed(1)}`).join(" ");
   const fmt = (v: number) => `${v.toFixed(decimals)}${unit}`;
@@ -29,8 +31,8 @@ export default function TrendChart({ points, unit, decimals = 1 }: { points: P[]
         <text x={W - PAD} y={H - 2} textAnchor="end" fontSize="10" fill="#a1a1aa">{fmt(lo)}</text>
       </svg>
       <div className="mt-1 flex justify-between text-[11px] text-zinc-500">
-        <span>{label(pts[0].day, { day: "numeric", month: "short", year: "2-digit" })}</span>
-        <span>{label(pts[pts.length - 1].day, { day: "numeric", month: "short", year: "2-digit" })}</span>
+        <span>{label(d0, { day: "numeric", month: "short", year: "2-digit" })}</span>
+        <span>{label(d1, { day: "numeric", month: "short", year: "2-digit" })}</span>
       </div>
     </div>
   );

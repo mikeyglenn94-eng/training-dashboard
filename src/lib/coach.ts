@@ -83,7 +83,7 @@ async function describePage(page: string): Promise<string | null> {
     const date = url.searchParams.get("date");
     return `the schedule, ${view} view${date ? ` around ${date}` : ""}`;
   }
-  if (path.startsWith("/strength")) return "the lift board (main lifts: rep scheme and target weight for each week of the block, and the heaviest set logged each week)";
+  if (path.startsWith("/strength")) return "the Block planner (main lifts: rep scheme and target weight for each week of the block, and the heaviest set logged each week)";
   if (path.startsWith("/progress")) return "the lift progress charts";
   if (path.startsWith("/weight")) return "the weight page (Garmin scale weight and body fat trends)";
   if (path.startsWith("/settings")) return "settings";

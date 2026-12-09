@@ -38,6 +38,7 @@ export default async function RunPage({ params, searchParams }: PageProps<"/run/
 
   return (
     <Shell
+      help="run"
       title={p.title}
       subtitle={label(p.day, { weekday: "long", day: "numeric", month: "short" })}
       action={<Link href={back} className="pb-1 text-sm text-zinc-400">Back</Link>}

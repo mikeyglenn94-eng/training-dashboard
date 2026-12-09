@@ -22,6 +22,15 @@ export function cleanExercises(raw: unknown): Exercise[] {
     .slice(0, 30);
 }
 
+/**
+ * The logger's exercise names in the order shown (as typed). Keeps a dragged order, and exercises
+ * added with no sets yet, when the session is opened again.
+ */
+export function cleanOrder(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((x) => String(x ?? "").trim().slice(0, 80)).filter(Boolean).slice(0, 30);
+}
+
 /** Planned exercise names (lowercased) that were removed in the logger, so they don't come back. */
 export function cleanSkipped(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];

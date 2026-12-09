@@ -1,17 +1,20 @@
 import { Suspense } from "react";
 import Nav from "./Nav";
 import CoachBubble from "./CoachChat";
+import Help, { type HelpKey } from "./Help";
 import { coachReady } from "@/lib/coach";
 
 export default function Shell({
   title,
   subtitle,
   action,
+  help,
   children,
 }: {
   title: string;
   subtitle?: string;
   action?: React.ReactNode;
+  help?: HelpKey;
   children: React.ReactNode;
 }) {
   return (
@@ -20,7 +23,10 @@ export default function Shell({
         <header className="mb-5 flex items-end justify-between gap-3">
           <div>
             {subtitle && <p className="text-sm text-zinc-400">{subtitle}</p>}
-            <h1 className="text-[28px] font-bold leading-tight tracking-tight">{title}</h1>
+            <div className="flex items-center gap-2.5">
+              <h1 className="text-[28px] font-bold leading-tight tracking-tight">{title}</h1>
+              {help && <Help topic={help} />}
+            </div>
           </div>
           {action}
         </header>

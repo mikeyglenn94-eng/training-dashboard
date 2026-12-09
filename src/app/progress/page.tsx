@@ -57,7 +57,7 @@ export default async function Progress({ searchParams }: PageProps<"/progress">)
   const stale = !!review && JSON.stringify(review.goals) !== JSON.stringify(goals);
 
   return (
-    <Shell title="Progress" subtitle="Running, lifting and your goals">
+    <Shell help="progress" title="Progress" subtitle="Running, lifting and your goals">
       <Goals goals={goals} />
 
       <section className="card mb-3">

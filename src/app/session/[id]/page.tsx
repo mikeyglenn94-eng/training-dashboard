@@ -36,11 +36,13 @@ export default async function SessionPage({ params, searchParams }: PageProps<"/
         notes: log.notes as string,
         exercises: (typeof log.exercises === "string" ? JSON.parse(log.exercises) : log.exercises) as Exercise[],
         skipped: (log.skipped ?? []) as string[],
+        order: (log.ex_order ?? []) as string[],
       }
     : undefined;
 
   return (
     <Shell
+      help="session"
       title={p.title}
       subtitle={`${label(p.day, { weekday: "long", day: "numeric", month: "short" })}${logged ? " · Logged" : ""}`}
       action={<Link href={back} className="pb-1 text-sm text-zinc-400">Back</Link>}
