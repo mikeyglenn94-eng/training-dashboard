@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { COOKIE, safeEqual, sessionToken } from "@/lib/auth";
-import { sql } from "@/lib/db";
+import { setSetting, sql } from "@/lib/db";
 import { addDays, diffDays, isDay, weekStart } from "@/lib/dates";
 import { KINDS } from "@/lib/sports";
 import { syncStrava } from "@/lib/strava";
@@ -244,4 +244,37 @@ export async function saveGoalsAction(goals: string[]) {
   const { saveGoals } = await import("@/lib/insights");
   await saveGoals(Array.isArray(goals) ? goals.map(String) : []);
   revalidatePath("/progress");
+}
+
+export async function saveWhoopKeys(form: FormData) {
+  const id = String(form.get("client_id") ?? "").trim().slice(0, 200);
+  const secret = String(form.get("client_secret") ?? "").trim().slice(0, 300);
+  if (!id || !secret) redirect("/settings?whoop=missing");
+  await setSetting("whoop_client_id", id);
+  await setSetting("whoop_client_secret", secret);
+  revalidatePath("/settings");
+  redirect("/settings?whoop=keys");
+}
+
+export async function clearWhoopKeys() {
+  const { disconnectWhoop } = await import("@/lib/whoop");
+  await disconnectWhoop();
+  await sql("DELETE FROM settings WHERE key IN ('whoop_client_id','whoop_client_secret')");
+  revalidatePath("/", "layout");
+}
+
+export async function disconnectWhoopAction() {
+  const { disconnectWhoop } = await import("@/lib/whoop");
+  await disconnectWhoop();
+  revalidatePath("/", "layout");
+}
+
+export async function syncWhoopNow() {
+  const { syncWhoop } = await import("@/lib/whoop");
+  try {
+    await syncWhoop();
+  } catch (e) {
+    console.error("[whoop sync]", e);
+  }
+  revalidatePath("/", "layout");
 }

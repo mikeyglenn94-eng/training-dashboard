@@ -7,6 +7,7 @@ import { addDays, label, today, weekStart } from "@/lib/dates";
 import { getSetting, setSetting } from "@/lib/db";
 import { liftHistory } from "@/lib/progress";
 import { bodySeries, bodySummary } from "@/lib/body";
+import { whoopDays, whoopSummary } from "@/lib/whoop";
 
 // ---------- Race estimates ----------
 
@@ -91,12 +92,13 @@ export async function trainingDigest(): Promise<string> {
   const day = today();
   const thisMonday = weekStart(day);
   const from = addDays(thisMonday, -28);
-  const [synced, planned, lifts, goals, body] = await Promise.all([
+  const [synced, planned, lifts, goals, body, whoop] = await Promise.all([
     activitiesBetween(addDays(from, -28), day),
     plannedBetween(from, addDays(thisMonday, 6)),
     liftHistory(),
     getGoals(),
     bodySeries().catch(() => []),
+    whoopDays(from, day).catch(() => []),
   ]);
   const acts = withWods(synced, planned, day);
   const est = raceEstimates(acts, addDays(day, -56));
@@ -133,6 +135,8 @@ export async function trainingDigest(): Promise<string> {
       `Time split: cardio ${Math.round(cardioMin)} min vs lifting ~${Math.round(liftMin)} min.`,
       `Plan: ${done.filter((c) => c.status === "full").length} of ${plan.length} sessions fully done${done.some((c) => c.status === "partial") ? `, ${done.filter((c) => c.status === "partial").length} partly` : ""}.`,
     );
+    const wh = whoopSummary(whoop.filter((d) => d.day >= start && d.day <= end));
+    if (wh) out.push(`WHOOP: ${wh}.`);
     for (const a of [...inWeek].sort((x, y) => (x.day < y.day ? -1 : 1))) {
       const d = label(a.day, { weekday: "short", day: "numeric" });
       if (a.source === "manual")

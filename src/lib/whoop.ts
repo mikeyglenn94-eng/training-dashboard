@@ -1,0 +1,272 @@
+/**
+ * WHOOP: recovery, HRV, resting heart rate, sleep and strain, straight from WHOOP's own API (v2).
+ * Mikey made his own app at developer-dashboard.whoop.com; its Client ID/Secret are pasted in Settings
+ * (or set as WHOOP_CLIENT_ID / WHOOP_CLIENT_SECRET in Vercel). He connects once; tokens are refreshed
+ * as needed (WHOOP refresh tokens rotate: each refresh gives a new one and the old one stops working).
+ *
+ * Stored one row per day in `whoop_days`. A day is the morning you woke up: that night's sleep, the
+ * recovery WHOOP gave that morning, and the strain of the day that followed.
+ */
+import { getSetting, setSetting, sql } from "./db";
+import { addDays, today } from "./dates";
+
+export const WHOOP = process.env.WHOOP_API_BASE || "https://api.prod.whoop.com";
+export const WHOOP_SCOPES = "offline read:recovery read:cycles read:sleep read:workout read:profile read:body_measurement";
+
+export async function whoopKeys(): Promise<{ id: string; secret: string } | null> {
+  const id = process.env.WHOOP_CLIENT_ID || (await getSetting("whoop_client_id"));
+  const secret = process.env.WHOOP_CLIENT_SECRET || (await getSetting("whoop_client_secret"));
+  return id && secret ? { id, secret } : null;
+}
+
+export async function whoopConnected() {
+  return Boolean(await getSetting("whoop_refresh_token"));
+}
+
+type TokenResponse = { access_token: string; refresh_token?: string; expires_in?: number };
+
+async function tokenRequest(body: Record<string, string>): Promise<TokenResponse> {
+  const keys = await whoopKeys();
+  if (!keys) throw new Error("WHOOP keys are not set");
+  const fields = { client_id: keys.id, client_secret: keys.secret, ...body };
+  const url = `${WHOOP}/oauth/oauth2/token`;
+  let res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams(fields),
+    cache: "no-store",
+  });
+  // WHOOP's docs show a JSON body for refreshing; try that too if the form is refused.
+  if (res.status === 400 || res.status === 415) {
+    const first = await res.text();
+    res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(fields), cache: "no-store" });
+    if (!res.ok) throw new Error(`WHOOP token error ${res.status}: ${await res.text()} (form: ${first})`);
+  }
+  if (!res.ok) throw new Error(`WHOOP token error ${res.status}: ${await res.text()}`);
+  return res.json();
+}
+
+async function saveTokens(t: TokenResponse) {
+  await setSetting("whoop_access_token", t.access_token);
+  if (t.refresh_token) await setSetting("whoop_refresh_token", t.refresh_token);
+  await setSetting("whoop_expires_at", String(Math.floor(Date.now() / 1000) + (t.expires_in ?? 3600)));
+}
+
+export async function exchangeWhoopCode(code: string, redirectUri: string) {
+  await saveTokens(await tokenRequest({ grant_type: "authorization_code", code, redirect_uri: redirectUri }));
+}
+
+// One refresh at a time: a second refresh with the same token would fail (it's been replaced).
+let refreshing: Promise<string> | null = null;
+
+async function accessToken(force = false): Promise<string> {
+  const expires = Number((await getSetting("whoop_expires_at")) ?? 0);
+  const current = await getSetting("whoop_access_token");
+  if (!force && current && expires > Date.now() / 1000 + 120) return current;
+  refreshing ??= (async () => {
+    const refresh = await getSetting("whoop_refresh_token");
+    if (!refresh) throw new Error("WHOOP is not connected");
+    const t = await tokenRequest({ grant_type: "refresh_token", refresh_token: refresh, scope: "offline" });
+    await saveTokens(t);
+    return t.access_token;
+  })().finally(() => (refreshing = null));
+  return refreshing;
+}
+
+async function get(path: string, params: Record<string, string>) {
+  const url = `${WHOOP}/developer/v2${path}?${new URLSearchParams(params)}`;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${await accessToken(attempt > 0)}` }, cache: "no-store" });
+    if (res.status === 401 && attempt === 0) continue; // token went stale early: refresh once and retry
+    if (!res.ok) throw new Error(`WHOOP ${path} error ${res.status}: ${await res.text()}`);
+    return res.json();
+  }
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Rec = Record<string, any>;
+
+/** Every record of a collection since `start` (WHOOP gives 25 at a time). */
+async function all(path: string, start: string): Promise<Rec[]> {
+  const out: Rec[] = [];
+  let next = "";
+  for (let page = 0; page < 80; page++) {
+    const r = await get(path, { start, limit: "25", ...(next ? { nextToken: next } : {}) });
+    out.push(...((r?.records ?? []) as Rec[]));
+    next = r?.next_token ?? "";
+    if (!next) break;
+  }
+  return out;
+}
+
+/** The local date of a WHOOP time, using its "+01:00"-style offset. */
+export function localDay(iso: string, offset = "+00:00", plusHours = 0): string {
+  const m = /^([+-])(\d{2}):?(\d{2})$/.exec(offset ?? "");
+  const mins = m ? (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : 0;
+  return new Date(Date.parse(iso) + (mins + plusHours * 60) * 60_000).toISOString().slice(0, 10);
+}
+
+export type WhoopDay = {
+  day: string;
+  recovery: number | null;
+  hrv: number | null;
+  rhr: number | null;
+  spo2: number | null;
+  skin_temp: number | null;
+  sleep_s: number | null;
+  in_bed_s: number | null;
+  sleep_perf: number | null;
+  sleep_eff: number | null;
+  resp_rate: number | null;
+  strain: number | null;
+};
+
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+
+/** Turn WHOOP's sleeps, recoveries and cycles into one row per day. Pure, so it can be tested. */
+export function toDays(sleeps: Rec[], recoveries: Rec[], cycles: Rec[]): WhoopDay[] {
+  const days = new Map<string, WhoopDay>();
+  const row = (day: string) => {
+    let d = days.get(day);
+    if (!d) {
+      d = { day, recovery: null, hrv: null, rhr: null, spo2: null, skin_temp: null, sleep_s: null, in_bed_s: null, sleep_perf: null, sleep_eff: null, resp_rate: null, strain: null };
+      days.set(day, d);
+    }
+    return d;
+  };
+  const sleepDay = new Map<string, string>();
+  const cycleDay = new Map<number, string>();
+
+  // Main sleeps (not naps): the day you woke up. If two, keep the longer.
+  for (const s of sleeps) {
+    if (s.nap || !s.end) continue;
+    const day = localDay(s.end, s.timezone_offset);
+    sleepDay.set(String(s.id), day);
+    if (s.cycle_id != null) cycleDay.set(Number(s.cycle_id), day);
+    const st = s.score_state === "SCORED" ? s.score?.stage_summary : null;
+    if (!st) continue;
+    const asleep = ((st.total_light_sleep_time_milli ?? 0) + (st.total_slow_wave_sleep_time_milli ?? 0) + (st.total_rem_sleep_time_milli ?? 0)) / 1000;
+    const d = row(day);
+    if (d.sleep_s != null && d.sleep_s >= asleep) continue;
+    d.sleep_s = Math.round(asleep);
+    d.in_bed_s = Math.round((st.total_in_bed_time_milli ?? 0) / 1000) || null;
+    d.sleep_perf = num(s.score?.sleep_performance_percentage);
+    d.sleep_eff = num(s.score?.sleep_efficiency_percentage);
+    d.resp_rate = num(s.score?.respiratory_rate);
+  }
+
+  for (const r of recoveries) {
+    if (r.score_state !== "SCORED" || !r.score) continue;
+    const day = sleepDay.get(String(r.sleep_id)) ?? cycleDay.get(Number(r.cycle_id));
+    if (!day) continue;
+    cycleDay.set(Number(r.cycle_id), day);
+    const d = row(day);
+    d.recovery = num(r.score.recovery_score);
+    d.hrv = num(r.score.hrv_rmssd_milli);
+    d.rhr = num(r.score.resting_heart_rate);
+    d.spo2 = num(r.score.spo2_percentage);
+    d.skin_temp = num(r.score.skin_temp_celsius);
+  }
+
+  // A cycle starts when you fall asleep, so its strain belongs to the day after that sleep.
+  for (const c of cycles) {
+    const strain = num(c.score?.strain);
+    if (strain == null || !c.start) continue;
+    const day = cycleDay.get(Number(c.id)) ?? localDay(c.start, c.timezone_offset, 12);
+    row(day).strain = strain;
+  }
+  return [...days.values()].sort((a, b) => (a.day < b.day ? -1 : 1));
+}
+
+/** Pull new WHOOP data. Returns how many days were saved. */
+export async function syncWhoop(): Promise<number> {
+  const last = Number((await getSetting("whoop_last_sync")) ?? 0);
+  // First time: the last 6 months. After that: 4 days back, so late scores and edits are picked up.
+  const start = last ? new Date(last - 4 * 86400_000).toISOString() : `${addDays(today(), -180)}T00:00:00.000Z`;
+  const [sleeps, recoveries, cycles] = await Promise.all([all("/activity/sleep", start), all("/recovery", start), all("/cycle", start)]);
+  const days = toDays(sleeps, recoveries, cycles);
+  for (const d of days) {
+    await sql(
+      `INSERT INTO whoop_days (day, recovery, hrv, rhr, spo2, skin_temp, sleep_s, in_bed_s, sleep_perf, sleep_eff, resp_rate, strain, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, now())
+       ON CONFLICT (day) DO UPDATE SET
+         recovery = COALESCE(EXCLUDED.recovery, whoop_days.recovery), hrv = COALESCE(EXCLUDED.hrv, whoop_days.hrv),
+         rhr = COALESCE(EXCLUDED.rhr, whoop_days.rhr), spo2 = COALESCE(EXCLUDED.spo2, whoop_days.spo2),
+         skin_temp = COALESCE(EXCLUDED.skin_temp, whoop_days.skin_temp), sleep_s = COALESCE(EXCLUDED.sleep_s, whoop_days.sleep_s),
+         in_bed_s = COALESCE(EXCLUDED.in_bed_s, whoop_days.in_bed_s), sleep_perf = COALESCE(EXCLUDED.sleep_perf, whoop_days.sleep_perf),
+         sleep_eff = COALESCE(EXCLUDED.sleep_eff, whoop_days.sleep_eff), resp_rate = COALESCE(EXCLUDED.resp_rate, whoop_days.resp_rate),
+         strain = COALESCE(EXCLUDED.strain, whoop_days.strain), updated_at = now()`,
+      [d.day, d.recovery, d.hrv, d.rhr, d.spo2, d.skin_temp, d.sleep_s, d.in_bed_s, d.sleep_perf, d.sleep_eff, d.resp_rate, d.strain],
+    );
+  }
+  await setSetting("whoop_last_sync", String(Date.now()));
+  return days.length;
+}
+
+/** Sync if connected and the last sync was more than `minutes` ago. Never throws. */
+export async function syncWhoopIfStale(minutes = 30) {
+  try {
+    if (!(await whoopConnected())) return;
+    const last = Number((await getSetting("whoop_last_sync")) ?? 0);
+    if (Date.now() - last < minutes * 60_000) return;
+    await syncWhoop();
+  } catch (e) {
+    console.error("[whoop sync]", e);
+  }
+}
+
+/** Best effort: tell WHOOP to drop the app's access, then forget the tokens here. */
+export async function disconnectWhoop() {
+  try {
+    const token = await getSetting("whoop_access_token");
+    if (token) await fetch(`${WHOOP}/developer/v2/user/access`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+  } catch {}
+  await sql("DELETE FROM settings WHERE key IN ('whoop_access_token','whoop_refresh_token','whoop_expires_at','whoop_last_sync')");
+}
+
+export async function whoopDays(from: string, to = today()): Promise<WhoopDay[]> {
+  const rows = await sql("SELECT * FROM whoop_days WHERE day >= $1 AND day <= $2 ORDER BY day", [from, to]);
+  return rows.map((r) => ({
+    day: r.day,
+    recovery: r.recovery,
+    hrv: r.hrv,
+    rhr: r.rhr,
+    spo2: r.spo2,
+    skin_temp: r.skin_temp,
+    sleep_s: r.sleep_s,
+    in_bed_s: r.in_bed_s,
+    sleep_perf: r.sleep_perf,
+    sleep_eff: r.sleep_eff,
+    resp_rate: r.resp_rate,
+    strain: r.strain,
+  }));
+}
+
+/** WHOOP's own colours: green 67–100, yellow 34–66, red 0–33. */
+export function recoveryZone(r: number | null) {
+  if (r == null) return "none" as const;
+  return r >= 67 ? ("green" as const) : r >= 34 ? ("yellow" as const) : ("red" as const);
+}
+
+const avg = (xs: (number | null)[]) => {
+  const v = xs.filter((x): x is number => x != null);
+  return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+};
+
+/** One line for Claude: averages over a set of days. */
+export function whoopSummary(days: WhoopDay[]): string | null {
+  if (!days.length) return null;
+  const r = avg(days.map((d) => d.recovery));
+  const h = avg(days.map((d) => d.hrv));
+  const rhr = avg(days.map((d) => d.rhr));
+  const s = avg(days.map((d) => d.sleep_s));
+  const st = avg(days.map((d) => d.strain));
+  const parts = [
+    r != null && `recovery ${Math.round(r)}%`,
+    h != null && `HRV ${Math.round(h)} ms`,
+    rhr != null && `resting HR ${Math.round(rhr)}`,
+    s != null && `sleep ${(s / 3600).toFixed(1)} h`,
+    st != null && `strain ${st.toFixed(1)}`,
+  ].filter(Boolean);
+  return parts.length ? `avg ${parts.join(", ")} (${days.length} days)` : null;
+}

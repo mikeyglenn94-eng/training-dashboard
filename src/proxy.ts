@@ -11,8 +11,8 @@ export async function proxy(req: NextRequest) {
 }
 
 export const config = {
-  // Everything except the login page, the scheduled sync, the Claude connector (own key), Next internals and app icons.
+  // Everything except the login and privacy pages, the scheduled sync, the Claude connector (own key), Next internals and app icons.
   matcher: [
-    "/((?!login|api/cron|api/mcp|\.well-known|_next/static|_next/image|favicon.ico|icon|apple-icon|manifest.webmanifest).*)",
+    "/((?!login|privacy|api/cron|api/mcp|\.well-known|_next/static|_next/image|favicon.ico|icon|apple-icon|manifest.webmanifest).*)",
   ],
 };

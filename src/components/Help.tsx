@@ -19,6 +19,7 @@ export const HELP = {
           "Switch between This week and This month at the top.",
           "Each tile shows where you are now, with last week's (or month's) full total underneath to compare.",
           "Running km is measured against your weekly target from Settings, or the km in your planned runs.",
+          "Recovery (once WHOOP is connected): this morning's score. Green 67%+ ready to push, yellow go steady, red take it easy. The small bars are the last 14 days.",
         ],
       },
       {
@@ -173,6 +174,7 @@ export const HELP = {
         h: "What's here",
         items: [
           "Strava: connect once and your runs come in by themselves. Check for new activities pulls them now.",
+          "WHOOP: follow the steps once to make your own WHOOP app, paste its two keys, then Connect. Recovery, HRV, sleep and strain come in every day, and the Coach can see them.",
           "Weekly running target: the km goal on the Home screen.",
         ],
       },

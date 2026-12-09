@@ -30,6 +30,7 @@ const TOOL_LABELS: Record<string, string> = {
   log_lifting: "Logging your sets",
   get_lift_history: "Looking up your lifts",
   get_body: "Checking your weight",
+  get_recovery: "Checking your recovery",
 };
 
 export function coachReady() {

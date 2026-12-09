@@ -8,6 +8,8 @@ import { kindInfo, km } from "@/lib/sports";
 import { stravaConfigured, stravaConnected, syncIfStale } from "@/lib/strava";
 import { getSetting } from "@/lib/db";
 import { plannedKm } from "@/lib/running";
+import RecoveryCard from "@/components/RecoveryCard";
+import { syncWhoopIfStale, whoopConnected, whoopDays } from "@/lib/whoop";
 
 type Range = "week" | "month";
 
@@ -30,7 +32,7 @@ function totals(acts: Activity[], planned: Planned[], from: string, upTo: string
 }
 
 export default async function Home({ searchParams }: PageProps<"/">) {
-  await syncIfStale();
+  await Promise.all([syncIfStale(), syncWhoopIfStale()]);
   const sp = await searchParams;
   const range: Range = sp.range === "month" ? "month" : "week";
   const day = today();
@@ -44,11 +46,13 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const prevName = range === "week" ? "last week" : "last month";
 
   const chartStart = range === "week" ? addDays(start, -7 * 7) : addMonths(start, -5);
-  const [synced, planned, connected, targetSetting] = await Promise.all([
+  const [synced, planned, connected, targetSetting, whoopOn, recovery] = await Promise.all([
     activitiesBetween([chartStart, prevStart].sort()[0], end),
     plannedBetween(prevStart, end),
     stravaConnected(),
     getSetting("weekly_km_target"),
+    whoopConnected(),
+    whoopDays(addDays(day, -13)),
   ]);
   const acts = withWods(synced, planned, day);
 
@@ -130,6 +134,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
         </Link>
       )}
 
+      {whoopOn && <RecoveryCard days={recovery} />}
 
       <div className="mb-4 grid grid-cols-2 rounded-xl bg-zinc-900 p-1 text-sm font-medium">
         {(["week", "month"] as const).map((r) => (

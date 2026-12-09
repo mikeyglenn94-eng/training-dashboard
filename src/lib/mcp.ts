@@ -9,6 +9,7 @@ import { addDays, isDay, today, weekStart } from "@/lib/dates";
 import { KINDS } from "@/lib/sports";
 import { cleanExercises } from "@/lib/clean";
 import { bodySeries, bodySummary, r1 } from "@/lib/body";
+import { whoopDays, whoopSummary } from "@/lib/whoop";
 
 const KIND_IDS = KINDS.map((k) => k.id);
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -244,6 +245,35 @@ export const TOOLS: Tool[] = [
         readings: series
           .filter((p) => p.day >= from && p.day <= to)
           .map((p) => ({ day: p.day, kg: p.weight, fat_pct: p.fat, muscle_kg: p.muscle, trend_kg: r1(p.trend), fat_trend_pct: p.fatTrend == null ? null : r1(p.fatTrend) })),
+      };
+    },
+  },
+  {
+    name: "get_recovery",
+    description:
+      "WHOOP data per day between two dates (default last 14 days): recovery % (green 67+, yellow 34-66, red 33 or less), HRV (ms), resting heart rate, sleep hours and sleep performance %, and that day's strain (0-21). A day is the morning he woke up. Use it to judge readiness before hard sessions.",
+    inputSchema: {
+      type: "object",
+      properties: { from: { type: "string", description: "YYYY-MM-DD" }, to: { type: "string", description: "YYYY-MM-DD, default today" } },
+    },
+    annotations: { readOnlyHint: true },
+    async run(a) {
+      const to = isDay(a.to) ? a.to : today();
+      const from = isDay(a.from) ? a.from : addDays(to, -13);
+      if (to < from || to > addDays(from, 370)) throw new Error("Pick a range of up to a year, with from before to.");
+      const days = await whoopDays(from, to);
+      if (!days.length) return { note: "No WHOOP data for those dates (WHOOP may not be connected in Settings)." };
+      return {
+        summary: whoopSummary(days),
+        days: days.map((d) => ({
+          day: d.day,
+          recovery_pct: d.recovery == null ? null : Math.round(d.recovery),
+          hrv_ms: d.hrv == null ? null : Math.round(d.hrv),
+          resting_hr: d.rhr == null ? null : Math.round(d.rhr),
+          sleep_h: d.sleep_s == null ? null : r1(d.sleep_s / 3600),
+          sleep_performance_pct: d.sleep_perf == null ? null : Math.round(d.sleep_perf),
+          strain: d.strain == null ? null : r1(d.strain),
+        })),
       };
     },
   },
