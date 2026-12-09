@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 
 /**
- * The "?" next to each screen's title: a short how-to sheet. It opens by itself the first time
- * someone visits that screen (remembered on the phone in localStorage), then only when tapped.
+ * The "?" next to each screen's title: a short how-to sheet, opened only when tapped
+ * (Mikey didn't want it popping up by itself).
  */
 type Topic = { title: string; intro: string; parts: { h: string; items: string[] }[] };
 
@@ -203,18 +203,6 @@ export type HelpKey = keyof typeof HELP;
 export default function Help({ topic }: { topic: HelpKey }) {
   const t: Topic = HELP[topic];
   const [open, setOpen] = useState(false);
-  const seenKey = `help-seen-${topic}`;
-
-  // First visit: open after a short beat, once the screen has drawn behind it.
-  useEffect(() => {
-    const t = setTimeout(() => {
-      try {
-        if (!localStorage.getItem(seenKey)) setOpen(true);
-      } catch {}
-    }, 400);
-    return () => clearTimeout(t);
-  }, [seenKey]);
-
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
@@ -224,9 +212,6 @@ export default function Help({ topic }: { topic: HelpKey }) {
 
   function close() {
     setOpen(false);
-    try {
-      localStorage.setItem(seenKey, "1");
-    } catch {}
   }
 
   return (
