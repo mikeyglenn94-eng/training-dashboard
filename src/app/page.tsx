@@ -122,7 +122,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
 
   return (
     <Shell help="home" title={greeting} subtitle={label(day, { weekday: "long", day: "numeric", month: "long" })}>
-      {whoopOn && <RecoveryCard days={recovery} />}
+      <RecoveryCard days={recovery} connected={whoopOn} />
 
       {!connected && (
         <Link href="/settings" className="card mb-4 flex items-center justify-between border-orange-500/30 bg-orange-500/10">

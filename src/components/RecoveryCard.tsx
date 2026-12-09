@@ -10,44 +10,82 @@ const ZONE = {
 } as const;
 
 /** Top of Home: three rings for today, sleep %, recovery % and strain so far (out of 21). Each opens its trend. */
-export default function RecoveryCard({ days }: { days: WhoopDay[] }) {
+export default function RecoveryCard({
+  days,
+  connected,
+}: {
+  days: WhoopDay[];
+  connected: boolean;
+}) {
   const t = days.find((d) => d.day === today());
   const z = ZONE[recoveryZone(t?.recovery ?? null)];
   return (
-    <section className="mb-4 grid grid-cols-3 gap-2">
-      <Ring
-        label="Sleep"
-        value={t?.sleep_perf != null ? `${Math.round(t.sleep_perf)}%` : null}
-        fraction={t?.sleep_perf != null ? t.sleep_perf / 100 : 0}
-        color="#a78bfa"
-        sub={t?.sleep_s != null ? duration(t.sleep_s) : ""}
-      />
-      <Ring
-        label="Recovery"
-        value={t?.recovery != null ? `${Math.round(t.recovery)}%` : null}
-        fraction={t?.recovery != null ? t.recovery / 100 : 0}
-        color={z.color}
-        sub={z.word}
-      />
-      <Ring
-        label="Strain"
-        value={t?.strain != null ? t.strain.toFixed(1) : null}
-        fraction={t?.strain != null ? t.strain / 21 : 0}
-        color="#38bdf8"
-        sub={t?.strain != null ? "so far today" : ""}
-      />
+    <section className="mb-4">
+      {!connected && (
+        <Link
+          href="/settings"
+          className="mb-2 block text-center text-sm text-lime-400"
+        >
+          Connect WHOOP in Settings to fill these in ›
+        </Link>
+      )}
+      <div className="grid grid-cols-3 gap-2">
+        <Ring
+          label="Sleep"
+          value={t?.sleep_perf != null ? `${Math.round(t.sleep_perf)}%` : null}
+          fraction={t?.sleep_perf != null ? t.sleep_perf / 100 : 0}
+          color="#a78bfa"
+          sub={t?.sleep_s != null ? duration(t.sleep_s) : ""}
+        />
+        <Ring
+          label="Recovery"
+          value={t?.recovery != null ? `${Math.round(t.recovery)}%` : null}
+          fraction={t?.recovery != null ? t.recovery / 100 : 0}
+          color={z.color}
+          sub={z.word}
+        />
+        <Ring
+          label="Strain"
+          value={t?.strain != null ? t.strain.toFixed(1) : null}
+          fraction={t?.strain != null ? t.strain / 21 : 0}
+          color="#38bdf8"
+          sub={t?.strain != null ? "so far today" : ""}
+        />
+      </div>
     </section>
   );
 }
 
-function Ring({ label, value, fraction, color, sub }: { label: "Sleep" | "Recovery" | "Strain"; value: string | null; fraction: number; color: string; sub: string }) {
+function Ring({
+  label,
+  value,
+  fraction,
+  color,
+  sub,
+}: {
+  label: "Sleep" | "Recovery" | "Strain";
+  value: string | null;
+  fraction: number;
+  color: string;
+  sub: string;
+}) {
   const R = 42;
   const C = 2 * Math.PI * R;
   const f = Math.max(0, Math.min(1, fraction));
   return (
-    <Link href={`/trends?m=${label.toLowerCase()}`} className="flex flex-col items-center rounded-2xl py-2 active:bg-white/5">
+    <Link
+      href={`/trends?m=${label.toLowerCase()}`}
+      className="flex flex-col items-center rounded-2xl py-2 active:bg-white/5"
+    >
       <svg viewBox="0 0 100 100" className="w-full max-w-[104px]">
-        <circle cx="50" cy="50" r={R} fill="none" stroke="#27272a" strokeWidth="7" />
+        <circle
+          cx="50"
+          cy="50"
+          r={R}
+          fill="none"
+          stroke="#27272a"
+          strokeWidth="7"
+        />
         {f > 0 && (
           <circle
             cx="50"
