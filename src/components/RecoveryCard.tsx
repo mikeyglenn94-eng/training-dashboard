@@ -1,45 +1,82 @@
 import Link from "next/link";
-import { addDays, duration, label, today } from "@/lib/dates";
+import { duration, today } from "@/lib/dates";
 import { recoveryZone, type WhoopDay } from "@/lib/whoop";
 
-export const ZONE = {
-  green: { text: "text-lime-400", word: "Ready to push", fill: "#a3e635" },
-  yellow: { text: "text-amber-400", word: "Go steady", fill: "#fbbf24" },
-  red: { text: "text-rose-400", word: "Take it easy", fill: "#fb7185" },
-  none: { text: "text-zinc-400", word: "", fill: "#3f3f46" },
+const ZONE = {
+  green: { color: "#a3e635", word: "Ready to push" },
+  yellow: { color: "#fbbf24", word: "Go steady" },
+  red: { color: "#fb7185", word: "Take it easy" },
+  none: { color: "#52525b", word: "" },
 } as const;
 
-/** Home: this morning's WHOOP recovery, last night's sleep and yesterday's strain. Opens the Recovery page. */
+/** Top of Home: three rings for today, sleep %, recovery % and strain so far (out of 21). Each opens the Recovery page. */
 export default function RecoveryCard({ days }: { days: WhoopDay[] }) {
-  const day = today();
-  const latest = [...days].reverse().find((d) => d.recovery != null || d.sleep_s != null);
-  const yesterday = days.find((d) => d.day === addDays(day, -1));
-  const z = ZONE[recoveryZone(latest?.recovery ?? null)];
-  const when = !latest || latest.day === day ? "today" : label(latest.day, { weekday: "short", day: "numeric", month: "short" });
-
+  const t = days.find((d) => d.day === today());
+  const z = ZONE[recoveryZone(t?.recovery ?? null)];
   return (
-    <Link href="/recovery" className="card mb-4 block active:bg-zinc-800/70">
-      <p className="label flex items-center justify-between">
-        Recovery {when} <span className="text-zinc-500">›</span>
+    <section className="mb-4 grid grid-cols-3 gap-2">
+      <Ring
+        label="Sleep"
+        value={t?.sleep_perf != null ? `${Math.round(t.sleep_perf)}%` : null}
+        fraction={t?.sleep_perf != null ? t.sleep_perf / 100 : 0}
+        color="#a78bfa"
+        sub={t?.sleep_s != null ? duration(t.sleep_s) : ""}
+      />
+      <Ring
+        label="Recovery"
+        value={t?.recovery != null ? `${Math.round(t.recovery)}%` : null}
+        fraction={t?.recovery != null ? t.recovery / 100 : 0}
+        color={z.color}
+        sub={z.word}
+      />
+      <Ring
+        label="Strain"
+        value={t?.strain != null ? t.strain.toFixed(1) : null}
+        fraction={t?.strain != null ? t.strain / 21 : 0}
+        color="#38bdf8"
+        sub={t?.strain != null ? "so far today" : ""}
+      />
+    </section>
+  );
+}
+
+function Ring({ label, value, fraction, color, sub }: { label: string; value: string | null; fraction: number; color: string; sub: string }) {
+  const R = 42;
+  const C = 2 * Math.PI * R;
+  const f = Math.max(0, Math.min(1, fraction));
+  return (
+    <Link href="/recovery" className="flex flex-col items-center rounded-2xl py-2 active:bg-white/5">
+      <svg viewBox="0 0 100 100" className="w-full max-w-[104px]">
+        <circle cx="50" cy="50" r={R} fill="none" stroke="#27272a" strokeWidth="7" />
+        {f > 0 && (
+          <circle
+            cx="50"
+            cy="50"
+            r={R}
+            fill="none"
+            stroke={color}
+            strokeWidth="7"
+            strokeLinecap="round"
+            strokeDasharray={`${C * f} ${C}`}
+            transform="rotate(-90 50 50)"
+          />
+        )}
+        <text
+          x="50"
+          y="50"
+          textAnchor="middle"
+          dominantBaseline="central"
+          fontSize={value && value.length > 3 ? 21 : 24}
+          fontWeight="700"
+          fill={value ? "#fafafa" : "#52525b"}
+        >
+          {value ?? "--%"}
+        </text>
+      </svg>
+      <p className="mt-1.5 flex items-center gap-1 text-xs font-semibold uppercase tracking-wider text-zinc-200">
+        {label} <span className="text-zinc-500">›</span>
       </p>
-      {!latest ? (
-        <p className="mt-1 text-sm text-zinc-400">WHOOP is connected. Your recovery shows here once WHOOP has scored a night&apos;s sleep.</p>
-      ) : (
-        <div className="mt-1 grid grid-cols-3 items-end gap-2">
-          <div>
-            <p className={`text-4xl font-bold tabular-nums ${z.text}`}>{latest.recovery != null ? `${Math.round(latest.recovery)}%` : "–"}</p>
-            {z.word && <p className={`text-sm ${z.text}`}>{z.word}</p>}
-          </div>
-          <div>
-            <p className="text-2xl font-bold tabular-nums">{latest.sleep_s != null ? duration(latest.sleep_s) : "–"}</p>
-            <p className="text-sm text-zinc-400">sleep{latest.sleep_perf != null ? ` · ${Math.round(latest.sleep_perf)}%` : ""}</p>
-          </div>
-          <div>
-            <p className="text-2xl font-bold tabular-nums text-sky-400">{yesterday?.strain != null ? yesterday.strain.toFixed(1) : "–"}</p>
-            <p className="text-sm text-zinc-400">strain yesterday</p>
-          </div>
-        </div>
-      )}
+      <p className="h-4 text-[11px] text-zinc-500">{sub}</p>
     </Link>
   );
 }

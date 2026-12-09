@@ -122,6 +122,8 @@ export default async function Home({ searchParams }: PageProps<"/">) {
 
   return (
     <Shell help="home" title={greeting} subtitle={label(day, { weekday: "long", day: "numeric", month: "long" })}>
+      {whoopOn && <RecoveryCard days={recovery} />}
+
       {!connected && (
         <Link href="/settings" className="card mb-4 flex items-center justify-between border-orange-500/30 bg-orange-500/10">
           <span>
@@ -133,8 +135,6 @@ export default async function Home({ searchParams }: PageProps<"/">) {
           <span className="text-orange-300">→</span>
         </Link>
       )}
-
-      {whoopOn && <RecoveryCard days={recovery} />}
 
       <div className="mb-4 grid grid-cols-2 rounded-xl bg-zinc-900 p-1 text-sm font-medium">
         {(["week", "month"] as const).map((r) => (
