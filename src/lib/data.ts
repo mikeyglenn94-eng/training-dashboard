@@ -1,3 +1,4 @@
+import { attachStrain, workoutsBetween } from "./whoop";
 import { sql } from "./db";
 import { sportToKind, type Kind } from "./sports";
 import { parsePlan } from "@/lib/plan";
@@ -21,6 +22,10 @@ export type Activity = {
   exercises?: Exercise[];
   notes?: string;
   plannedId?: number | null;
+  /** Strava start time (seconds), for matching WHOOP workouts. */
+  start?: number;
+  /** WHOOP strain (0-21) of the matching WHOOP workout, if any. */
+  strain?: number | null;
 };
 
 export type Planned = { id: number; day: string; kind: Kind; title: string; notes: string };
@@ -45,6 +50,7 @@ export async function activitiesBetween(from: string, to: string): Promise<Activ
     moving_s: Number(r.moving_s),
     elevation_m: Number(r.elevation_m),
     avg_hr: r.avg_hr == null ? null : Number(r.avg_hr),
+    start: Number(r.start_epoch),
   }));
   const b: Activity[] = lifts.map((r) => ({
     id: `m${r.id}`,
@@ -61,7 +67,8 @@ export async function activitiesBetween(from: string, to: string): Promise<Activ
     notes: r.notes,
     plannedId: r.planned_id ?? null,
   }));
-  return [...a, ...b].sort((x, y) => (x.day < y.day ? 1 : x.day > y.day ? -1 : 0));
+  const all = [...a, ...b].sort((x, y) => (x.day < y.day ? 1 : x.day > y.day ? -1 : 0));
+  return attachStrain(all, await workoutsBetween(from, to).catch(() => []));
 }
 
 export async function plannedBetween(from: string, to: string): Promise<Planned[]> {

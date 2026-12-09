@@ -73,7 +73,7 @@ export const TOOLS: Tool[] = [
           .filter((x) => x.source !== "plan")
           .map((x) =>
             x.source === "manual"
-              ? { day: x.day, type: "lifting log", title: x.name, planned_id: x.plannedId ?? null, notes: x.notes || undefined, exercises: x.exercises }
+              ? { day: x.day, type: "lifting log", title: x.name, planned_id: x.plannedId ?? null, notes: x.notes || undefined, exercises: x.exercises, whoop_strain: x.strain ?? undefined }
               : {
                   day: x.day,
                   type: x.sport,
@@ -81,6 +81,7 @@ export const TOOLS: Tool[] = [
                   km: x.distance_m ? Math.round(x.distance_m / 100) / 10 : undefined,
                   minutes: Math.round(x.moving_s / 60),
                   avg_hr: x.avg_hr ?? undefined,
+                  whoop_strain: x.strain ?? undefined,
                 },
           ),
       };
@@ -251,7 +252,7 @@ export const TOOLS: Tool[] = [
   {
     name: "get_recovery",
     description:
-      "WHOOP data per day between two dates (default last 14 days): recovery % (green 67+, yellow 34-66, red 33 or less), HRV (ms), resting heart rate, sleep hours and sleep performance %, and that day's strain (0-21). A day is the morning he woke up. Use it to judge readiness before hard sessions.",
+      "WHOOP per day between two dates (default last 14 days): recovery % (green 67+, yellow 34-66, red 33 or less), sleep hours and sleep performance %, and that day's strain (0-21). A day is the morning he woke up. Strain of single sessions is on get_schedule. Use it to judge readiness before hard sessions.",
     inputSchema: {
       type: "object",
       properties: { from: { type: "string", description: "YYYY-MM-DD" }, to: { type: "string", description: "YYYY-MM-DD, default today" } },
@@ -268,8 +269,6 @@ export const TOOLS: Tool[] = [
         days: days.map((d) => ({
           day: d.day,
           recovery_pct: d.recovery == null ? null : Math.round(d.recovery),
-          hrv_ms: d.hrv == null ? null : Math.round(d.hrv),
-          resting_hr: d.rhr == null ? null : Math.round(d.rhr),
           sleep_h: d.sleep_s == null ? null : r1(d.sleep_s / 3600),
           sleep_performance_pct: d.sleep_perf == null ? null : Math.round(d.sleep_perf),
           strain: d.strain == null ? null : r1(d.strain),

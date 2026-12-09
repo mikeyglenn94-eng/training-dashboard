@@ -140,11 +140,11 @@ export async function trainingDigest(): Promise<string> {
     for (const a of [...inWeek].sort((x, y) => (x.day < y.day ? -1 : 1))) {
       const d = label(a.day, { weekday: "short", day: "numeric" });
       if (a.source === "manual")
-        out.push(`- ${d} lifting "${a.name}": ${(a.exercises ?? []).map((e) => `${e.name} ${e.sets.map((s) => `${s.weight ?? "BW"}×${s.reps ?? "?"}`).join(",")}${e.note ? ` (note: ${e.note})` : ""}`).join("; ")}`);
+        out.push(`- ${d} lifting "${a.name}": ${(a.exercises ?? []).map((e) => `${e.name} ${e.sets.map((s) => `${s.weight ?? "BW"}×${s.reps ?? "?"}`).join(",")}${e.note ? ` (note: ${e.note})` : ""}`).join("; ")}${a.strain != null ? ` [WHOOP strain ${a.strain.toFixed(1)}]` : ""}`);
       else if (a.source === "plan") out.push(`- ${d} WOD "${a.name}" (counted as 15 min)`);
       else
         out.push(
-          `- ${d} ${a.sport} "${a.name}": ${a.distance_m ? `${(a.distance_m / 1000).toFixed(1)} km, ` : ""}${Math.round(a.moving_s / 60)} min${isRealRun(a) && a.distance_m > 500 ? `, ${pace(a.moving_s, a.distance_m)}` : ""}${a.avg_hr ? `, avg HR ${Math.round(a.avg_hr)}` : ""}`,
+          `- ${d} ${a.sport} "${a.name}": ${a.distance_m ? `${(a.distance_m / 1000).toFixed(1)} km, ` : ""}${Math.round(a.moving_s / 60)} min${isRealRun(a) && a.distance_m > 500 ? `, ${pace(a.moving_s, a.distance_m)}` : ""}${a.avg_hr ? `, avg HR ${Math.round(a.avg_hr)}` : ""}${a.strain != null ? `, WHOOP strain ${a.strain.toFixed(1)}` : ""}`,
         );
     }
     const missed = plan.filter((p, i) => done[i].status !== "full" && p.day < day);

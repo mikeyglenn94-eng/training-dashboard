@@ -5,7 +5,7 @@ import StrengthForm from "@/components/StrengthForm";
 import PlanEditButton from "@/components/PlanEditButton";
 import { sql } from "@/lib/db";
 import { scheduleBack } from "@/lib/back";
-import { exerciseNames, lastSets, type Exercise } from "@/lib/data";
+import { activitiesBetween, exerciseNames, lastSets, type Exercise } from "@/lib/data";
 import { label } from "@/lib/dates";
 import { parsePlan } from "@/lib/plan";
 import { boardHintsFor } from "@/lib/board";
@@ -24,11 +24,13 @@ export default async function SessionPage({ params, searchParams }: PageProps<"/
   const back = scheduleBack(sp.back, p.day);
   if (p.kind !== "strength") redirect(`/run/${n}${sp.back ? `?back=${encodeURIComponent(String(sp.back))}` : ""}`);
 
-  const [[log], names, last] = await Promise.all([
+  const [[log], names, last, dayActs] = await Promise.all([
     sql("SELECT * FROM strength_sessions WHERE planned_id = $1 ORDER BY id DESC LIMIT 1", [n]),
     exerciseNames(),
     lastSets(),
+    activitiesBetween(p.day, p.day),
   ]);
+  const strain = dayActs.find((a) => a.source === "manual" && a.plannedId === n)?.strain ?? null;
   const blockPlan = await boardHintsFor(p.day, [...names, ...parsePlan(p.notes).map((x) => x.name)]);
   const logged = log
     ? {
@@ -46,7 +48,7 @@ export default async function SessionPage({ params, searchParams }: PageProps<"/
     <Shell
       help="session"
       title={p.title}
-      subtitle={`${label(p.day, { weekday: "long", day: "numeric", month: "short" })}${logged ? " · Logged" : ""}`}
+      subtitle={`${label(p.day, { weekday: "long", day: "numeric", month: "short" })}${logged ? " · Logged" : ""}${strain != null ? ` · Strain ${strain.toFixed(1)}` : ""}`}
       action={<Link href={back} className="pb-1 text-sm text-zinc-400">Back</Link>}
     >
       <div className="mb-3 flex justify-end">

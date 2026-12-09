@@ -23,7 +23,11 @@ export default function ActivityRow({ a, showDate = true }: { a: Activity; showD
       <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${k.dot}`} />
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium">{a.name}</p>
-        <p className="truncate text-sm text-zinc-400">{detail.filter(Boolean).join(" · ")}</p>
+        <p className="truncate text-sm text-zinc-400">
+          {a.strain != null && <span className="font-medium text-sky-400">Strain {a.strain.toFixed(1)}</span>}
+          {a.strain != null && detail.some(Boolean) && " · "}
+          {detail.filter(Boolean).join(" · ")}
+        </p>
       </div>
       {showDate && (
         <span className="shrink-0 text-xs text-zinc-500">{label(a.day, { weekday: "short", day: "numeric", month: "short" })}</span>

@@ -19,7 +19,7 @@ export const HELP = {
           "Switch between This week and This month at the top.",
           "Each tile shows where you are now, with last week's (or month's) full total underneath to compare.",
           "Running km is measured against your weekly target from Settings, or the km in your planned runs.",
-          "Recovery (once WHOOP is connected): this morning's score. Green 67%+ ready to push, yellow go steady, red take it easy. The small bars are the last 14 days.",
+          "Recovery (once WHOOP is connected): this morning's recovery, last night's sleep and yesterday's strain. Tap it to look back.",
         ],
       },
       {
@@ -166,6 +166,22 @@ export const HELP = {
       },
     ],
   },
+  recovery: {
+    title: "Recovery",
+    intro: "Your WHOOP recovery, strain and sleep over time, with the sessions behind the strain.",
+    parts: [
+      {
+        h: "Reading it",
+        items: [
+          "Recovery: green 67%+ ready to push, yellow go steady, red take it easy.",
+          "Strain: how hard the whole day was, 0 to 21. Dots above the bars are days you trained.",
+          "The white line on each chart is your 7-day average.",
+          "Tap or slide along any chart to pick a day. The card at the top shows that day and each session's own strain.",
+          "Pick 2W, 1M, 3M or 6M to look further back.",
+        ],
+      },
+    ],
+  },
   settings: {
     title: "Settings",
     intro: "Connections and targets.",
@@ -174,7 +190,7 @@ export const HELP = {
         h: "What's here",
         items: [
           "Strava: connect once and your runs come in by themselves. Check for new activities pulls them now.",
-          "WHOOP: follow the steps once to make your own WHOOP app, paste its two keys, then Connect. Recovery, HRV, sleep and strain come in every day, and the Coach can see them.",
+          "WHOOP: follow the steps once to make your own WHOOP app, paste its two keys, then Connect. Recovery, sleep and strain come in every day, and each session gets its strain.",
           "Weekly running target: the km goal on the Home screen.",
         ],
       },

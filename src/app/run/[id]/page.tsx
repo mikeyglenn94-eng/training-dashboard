@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import Shell from "@/components/Shell";
 import PlanEditButton from "@/components/PlanEditButton";
 import { sql } from "@/lib/db";
+import { activitiesBetween } from "@/lib/data";
 import { scheduleBack } from "@/lib/back";
 import { duration, label } from "@/lib/dates";
 import { compareLaps, diffColor, plannedKm, secToPace, targetPaces } from "@/lib/running";
@@ -29,6 +30,7 @@ export default async function RunPage({ params, searchParams }: PageProps<"/run/
   const planKm = plannedKm(p.title, p.notes);
   const lines = String(p.notes).split("\n").map((l) => l.trim()).filter(Boolean);
 
+  const strains = new Map((await activitiesBetween(p.day, p.day)).map((a) => [a.id, a.strain ?? null]));
   const details = await Promise.all(
     runs.map(async (r) => {
       const laps = await activityLaps(r.id);
@@ -68,7 +70,10 @@ export default async function RunPage({ params, searchParams }: PageProps<"/run/
             <div key={r.id} className="mb-3 space-y-3">
               <section className="card">
                 <h2 className="label mb-2">What you did</h2>
-                <p className="font-semibold">{r.name}</p>
+                <p className="flex items-baseline justify-between gap-2 font-semibold">
+                  <span>{r.name}</span>
+                  {strains.get(`s${r.id}`) != null && <span className="shrink-0 text-sm text-sky-400">Strain {strains.get(`s${r.id}`)!.toFixed(1)}</span>}
+                </p>
                 <div className="mt-2 grid grid-cols-3 gap-2 text-center">
                   <Fig label="Distance" value={`${km(r.distance_m)} km`} sub={distDiff == null ? "" : `${distDiff >= 0 ? "+" : ""}${distDiff.toFixed(1)} vs plan`} />
                   <Fig label="Time" value={duration(r.moving_s)} />

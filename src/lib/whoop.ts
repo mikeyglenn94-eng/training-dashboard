@@ -9,6 +9,7 @@
  */
 import { getSetting, setSetting, sql } from "./db";
 import { addDays, today } from "./dates";
+import type { Activity } from "./data";
 
 export const WHOOP = process.env.WHOOP_API_BASE || "https://api.prod.whoop.com";
 export const WHOOP_SCOPES = "offline read:recovery read:cycles read:sleep read:workout read:profile read:body_measurement";
@@ -178,12 +179,86 @@ export function toDays(sleeps: Rec[], recoveries: Rec[], cycles: Rec[]): WhoopDa
   return [...days.values()].sort((a, b) => (a.day < b.day ? -1 : 1));
 }
 
+export type WhoopWorkout = { id: string; day: string; start: number; end: number; sport: string; strain: number | null; avg_hr: number | null };
+
+export function toWorkouts(recs: Rec[]): WhoopWorkout[] {
+  return recs
+    .filter((w) => w.id && w.start && w.end)
+    .map((w) => ({
+      id: String(w.id),
+      day: localDay(w.start, w.timezone_offset),
+      start: Math.floor(Date.parse(w.start) / 1000),
+      end: Math.floor(Date.parse(w.end) / 1000),
+      sport: String(w.sport_name ?? ""),
+      strain: w.score_state === "SCORED" ? num(w.score?.strain) : null,
+      avg_hr: w.score_state === "SCORED" ? num(w.score?.average_heart_rate) : null,
+    }));
+}
+
+export async function workoutsBetween(from: string, to: string): Promise<WhoopWorkout[]> {
+  const rows = await sql("SELECT * FROM whoop_workouts WHERE day >= $1 AND day <= $2 ORDER BY start_epoch", [from, to]);
+  return rows.map((r) => ({ id: r.id, day: r.day, start: Number(r.start_epoch), end: Number(r.end_epoch), sport: r.sport, strain: r.strain, avg_hr: r.avg_hr }));
+}
+
+const LIFTING = /weight|lift|strength|power|bodybuild|gym|functional|crossfit/i;
+
+/**
+ * Give each activity the strain of its WHOOP workout.
+ * Strava activities: the WHOOP workout that overlaps it most in time (10 min slack either side).
+ * Logged lifting sessions (no clock time): a lifting-type WHOOP workout that day, one per session.
+ * A Strava weights recording and the logged session for it may share the same WHOOP workout.
+ */
+export function attachStrain(acts: Activity[], workouts: WhoopWorkout[]): Activity[] {
+  if (!workouts.length) return acts;
+  const used = new Set<string>();
+  const out = acts.map((a) => ({ ...a }));
+  for (const a of out) {
+    if (a.source !== "strava" || a.start == null) continue;
+    const s = a.start - 600;
+    const e = a.start + Math.max(a.moving_s, 60) + 600;
+    let best: WhoopWorkout | null = null;
+    let bestOverlap = 0;
+    for (const w of workouts) {
+      if (used.has(w.id)) continue;
+      const overlap = Math.min(e, w.end) - Math.max(s, w.start);
+      if (overlap > bestOverlap) [best, bestOverlap] = [w, overlap];
+    }
+    if (best) {
+      used.add(best.id);
+      a.strain = best.strain;
+    }
+  }
+  const liftUsed = new Set<string>();
+  for (const a of [...out].reverse()) {
+    if (a.source !== "manual") continue;
+    const w = workouts.find((w) => w.day === a.day && LIFTING.test(w.sport) && !liftUsed.has(w.id));
+    if (w) {
+      liftUsed.add(w.id);
+      a.strain = w.strain;
+    }
+  }
+  return out;
+}
+
 /** Pull new WHOOP data. Returns how many days were saved. */
 export async function syncWhoop(): Promise<number> {
   const last = Number((await getSetting("whoop_last_sync")) ?? 0);
   // First time: the last 6 months. After that: 4 days back, so late scores and edits are picked up.
   const start = last ? new Date(last - 4 * 86400_000).toISOString() : `${addDays(today(), -180)}T00:00:00.000Z`;
-  const [sleeps, recoveries, cycles] = await Promise.all([all("/activity/sleep", start), all("/recovery", start), all("/cycle", start)]);
+  const [sleeps, recoveries, cycles, workouts] = await Promise.all([
+    all("/activity/sleep", start),
+    all("/recovery", start),
+    all("/cycle", start),
+    all("/activity/workout", start),
+  ]);
+  for (const w of toWorkouts(workouts)) {
+    await sql(
+      `INSERT INTO whoop_workouts (id, day, start_epoch, end_epoch, sport, strain, avg_hr) VALUES ($1,$2,$3,$4,$5,$6,$7)
+       ON CONFLICT (id) DO UPDATE SET day=EXCLUDED.day, start_epoch=EXCLUDED.start_epoch, end_epoch=EXCLUDED.end_epoch,
+         sport=EXCLUDED.sport, strain=EXCLUDED.strain, avg_hr=EXCLUDED.avg_hr`,
+      [w.id, w.day, w.start, w.end, w.sport, w.strain, w.avg_hr],
+    );
+  }
   const days = toDays(sleeps, recoveries, cycles);
   for (const d of days) {
     await sql(
@@ -253,18 +328,14 @@ const avg = (xs: (number | null)[]) => {
   return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
 };
 
-/** One line for Claude: averages over a set of days. */
+/** One line for Claude: average recovery, sleep and day strain over a set of days. */
 export function whoopSummary(days: WhoopDay[]): string | null {
   if (!days.length) return null;
   const r = avg(days.map((d) => d.recovery));
-  const h = avg(days.map((d) => d.hrv));
-  const rhr = avg(days.map((d) => d.rhr));
   const s = avg(days.map((d) => d.sleep_s));
   const st = avg(days.map((d) => d.strain));
   const parts = [
     r != null && `recovery ${Math.round(r)}%`,
-    h != null && `HRV ${Math.round(h)} ms`,
-    rhr != null && `resting HR ${Math.round(rhr)}`,
     s != null && `sleep ${(s / 3600).toFixed(1)} h`,
     st != null && `strain ${st.toFixed(1)}`,
   ].filter(Boolean);

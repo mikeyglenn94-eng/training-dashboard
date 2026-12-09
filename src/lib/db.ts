@@ -83,6 +83,16 @@ CREATE TABLE IF NOT EXISTS whoop_days (
   strain DOUBLE PRECISION,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS whoop_workouts (
+  id TEXT PRIMARY KEY,
+  day TEXT NOT NULL,
+  start_epoch BIGINT NOT NULL,
+  end_epoch BIGINT NOT NULL,
+  sport TEXT NOT NULL DEFAULT '',
+  strain DOUBLE PRECISION,
+  avg_hr DOUBLE PRECISION
+);
+CREATE INDEX IF NOT EXISTS whoop_workouts_day ON whoop_workouts(day);
 CREATE TABLE IF NOT EXISTS coach_chats (
   id SERIAL PRIMARY KEY,
   messages JSONB NOT NULL DEFAULT '[]',

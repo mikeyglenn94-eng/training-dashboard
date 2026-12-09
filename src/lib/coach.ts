@@ -86,6 +86,7 @@ async function describePage(page: string): Promise<string | null> {
   }
   if (path.startsWith("/strength")) return "the Block planner (main lifts: rep scheme and target weight for each week of the block, and the heaviest set logged each week)";
   if (path.startsWith("/progress")) return "the lift progress charts";
+  if (path.startsWith("/recovery")) return "the Recovery page (WHOOP recovery, day strain and sleep charts, with each session's strain)";
   if (path.startsWith("/weight")) return "the weight page (Garmin scale weight and body fat trends)";
   if (path.startsWith("/settings")) return "settings";
   if (path === "/") return `the home screen (${url.searchParams.get("range") === "month" ? "this month" : "this week"})`;
