@@ -22,7 +22,13 @@ export default async function EditLift({ params }: PageProps<"/lifts/[id]">) {
   return (
     <Shell title={row.title} subtitle="Logged session" action={<Link href="/" className="pb-1 text-sm text-zinc-400">Back</Link>}>
       <StrengthForm
-        logged={{ id: row.id, notes: row.notes, exercises: typeof row.exercises === "string" ? JSON.parse(row.exercises) : row.exercises }}
+        logged={{
+          id: row.id,
+          notes: row.notes,
+          exercises: typeof row.exercises === "string" ? JSON.parse(row.exercises) : row.exercises,
+          order: row.ex_order ?? [],
+          groups: row.ex_groups ?? null,
+        }}
         plan={[]}
         title={row.title}
         day={row.day}

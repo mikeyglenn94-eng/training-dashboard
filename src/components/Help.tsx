@@ -71,6 +71,8 @@ export const HELP = {
         h: "Changing it",
         items: [
           "Drag the ⠿ handle to change the order of exercises. The new order is kept.",
+          "Tap Link between two exercises to make a superset (A1, A2). Link a third for a circuit. Tap Linked to split them again.",
+          "Drop an exercise inside a superset to add it; drag it out to take it out. Superset lines in your plan come linked already.",
           "+ Add exercise for anything extra.",
           "Remove an exercise you're skipping and it won't come back.",
           "Done takes you back.",
@@ -154,8 +156,9 @@ export const HELP = {
       {
         h: "Performance",
         items: [
-          "Strength: your estimated maxes on your Block planner lifts, as a % change from the start of the range.",
-          "Running: your estimated 5K, as a % change (up = faster).",
+          "Strength: a running average of every session on your Block planner lifts (the estimated max of your best sets), as a % change from the start of the range.",
+          "Running: how fast you run for your heart rate, averaged over your runs. Easy and recovery runs are left out (going by the plan or the run's name).",
+          "Good sessions pull a line up, weaker ones pull it down, so one off day doesn't swing it much.",
           "Time off counts: after 2 weeks without lifting (or running) the line starts fading, and turns dashed until you train again.",
           "Read across: did your strength or running go up while your weight went up or down?",
         ],

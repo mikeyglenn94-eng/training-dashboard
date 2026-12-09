@@ -101,7 +101,7 @@ export default async function Weight({ searchParams }: PageProps<"/weight">) {
           <PerformanceChart points={perf} domain={domain} />
         </div>
         <p className="mt-2 text-xs leading-relaxed text-zinc-500">
-          Strength: estimated maxes on your Block planner lifts. Running: estimated 5K (up = faster). After 2 weeks without training a line fades and turns dashed.
+          Strength: running average of your sessions on your Block planner lifts. Running: pace for your heart rate, easy runs left out. After 2 weeks without training a line fades and turns dashed.
         </p>
       </section>
 

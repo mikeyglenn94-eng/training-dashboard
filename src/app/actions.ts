@@ -8,7 +8,7 @@ import { sql } from "@/lib/db";
 import { addDays, diffDays, isDay, weekStart } from "@/lib/dates";
 import { KINDS } from "@/lib/sports";
 import { syncStrava } from "@/lib/strava";
-import { cleanExercises, cleanOrder, cleanSkipped } from "@/lib/clean";
+import { cleanExercises, cleanGroups, cleanOrder, cleanSkipped } from "@/lib/clean";
 import type { Exercise } from "@/lib/data";
 
 export async function login(form: FormData) {
@@ -145,18 +145,20 @@ export async function saveStrength(form: FormData) {
   } catch {}
   let skipped: string[] = [];
   let order: string[] = [];
+  let groups: Record<string, string> = {};
   try {
     skipped = cleanSkipped(JSON.parse(String(form.get("skipped") ?? "[]")));
     order = cleanOrder(JSON.parse(String(form.get("order") ?? "[]")));
+    groups = cleanGroups(JSON.parse(String(form.get("groups") ?? "{}")));
   } catch {}
   if (!isDay(day)) return;
   if (id) {
-    await sql("UPDATE strength_sessions SET day=$1, title=$2, notes=$3, exercises=$4, skipped=$5, ex_order=$6 WHERE id=$7", [
-      day, title, notes, exercises, skipped, order, id,
+    await sql("UPDATE strength_sessions SET day=$1, title=$2, notes=$3, exercises=$4, skipped=$5, ex_order=$6, ex_groups=$7 WHERE id=$8", [
+      day, title, notes, exercises, skipped, order, groups, id,
     ]);
   } else if (exercises.length || notes) {
-    await sql("INSERT INTO strength_sessions (day, title, notes, exercises, planned_id, skipped, ex_order) VALUES ($1,$2,$3,$4,$5,$6,$7)", [
-      day, title, notes, exercises, plannedId, skipped, order,
+    await sql("INSERT INTO strength_sessions (day, title, notes, exercises, planned_id, skipped, ex_order, ex_groups) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)", [
+      day, title, notes, exercises, plannedId, skipped, order, groups,
     ]);
   }
   revalidatePath("/", "layout");
@@ -176,6 +178,7 @@ export async function autosaveStrength(input: {
   exercises: unknown;
   skipped?: unknown;
   order?: unknown;
+  groups?: unknown;
 }): Promise<number | null> {
   const day = String(input.day ?? "");
   if (!isDay(day)) return null;
@@ -184,6 +187,7 @@ export async function autosaveStrength(input: {
   const exercises = cleanExercises(input.exercises);
   const skipped = cleanSkipped(input.skipped);
   const order = cleanOrder(input.order);
+  const groups = cleanGroups(input.groups);
   const plannedId = Number(input.plannedId) || null;
   let id = Number(input.id) || 0;
   // Never create a second log for the same planned session.
@@ -192,16 +196,16 @@ export async function autosaveStrength(input: {
     id = row?.id ?? 0;
   }
   if (id) {
-    await sql("UPDATE strength_sessions SET day=$1, title=$2, notes=$3, exercises=$4, skipped=$5, ex_order=$6 WHERE id=$7", [
-      day, title, notes, exercises, skipped, order, id,
+    await sql("UPDATE strength_sessions SET day=$1, title=$2, notes=$3, exercises=$4, skipped=$5, ex_order=$6, ex_groups=$7 WHERE id=$8", [
+      day, title, notes, exercises, skipped, order, groups, id,
     ]);
     return id;
   }
   // Nothing logged yet: don't create a log (it would tick the session off as done).
   if (!exercises.length && !notes) return null;
   const [row] = await sql(
-    "INSERT INTO strength_sessions (day, title, notes, exercises, planned_id, skipped, ex_order) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id",
-    [day, title, notes, exercises, plannedId, skipped, order],
+    "INSERT INTO strength_sessions (day, title, notes, exercises, planned_id, skipped, ex_order, ex_groups) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id",
+    [day, title, notes, exercises, plannedId, skipped, order, groups],
   );
   return row.id as number;
 }

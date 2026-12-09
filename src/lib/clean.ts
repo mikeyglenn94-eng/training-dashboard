@@ -31,6 +31,17 @@ export function cleanOrder(raw: unknown): string[] {
   return raw.map((x) => String(x ?? "").trim().slice(0, 80)).filter(Boolean).slice(0, 30);
 }
 
+/** Supersets/circuits from the logger: lowercased exercise name → group letter (A–Z). */
+export function cleanGroups(raw: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  for (const [k, v] of Object.entries(raw).slice(0, 30)) {
+    const name = k.trim().toLowerCase().slice(0, 80);
+    if (name && typeof v === "string" && /^[A-Z]$/.test(v)) out[name] = v;
+  }
+  return out;
+}
+
 /** Planned exercise names (lowercased) that were removed in the logger, so they don't come back. */
 export function cleanSkipped(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];

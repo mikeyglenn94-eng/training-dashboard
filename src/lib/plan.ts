@@ -6,6 +6,8 @@ export type PlannedExercise = {
   weightHint: string;
   /** Different reps per set, e.g. "10/8/6/4". */
   repsList?: string[];
+  /** Exercises from one "Superset: a / b" or "Circuit: a / b / c" line share this. */
+  group?: string;
 };
 
 /**
@@ -15,7 +17,7 @@ export type PlannedExercise = {
  */
 export function parsePlan(notes: string): PlannedExercise[] {
   const out: PlannedExercise[] = [];
-  for (const raw of notes.split("\n")) {
+  for (const [lineNo, raw] of notes.split("\n").entries()) {
     const line = raw.replace(/^[-•*\d.)\s]+(?=[A-Za-z])/, "").trim();
     if (!line) continue;
     // Pyramid sets, e.g. "Bench press 10/8/6/4"
@@ -45,8 +47,9 @@ export function parsePlan(notes: string): PlannedExercise[] {
       .split(/\s+\/\s+|\s*\+\s*/)
       .map((n) => n.trim())
       .filter(Boolean);
+    const group = names.length > 1 ? `plan${lineNo}` : undefined;
     for (const name of names.length ? names : [body]) {
-      out.push({ name: name.charAt(0).toUpperCase() + name.slice(1), target, sets, repsHint: reps, weightHint: weight });
+      out.push({ name: name.charAt(0).toUpperCase() + name.slice(1), target, sets, repsHint: reps, weightHint: weight, group });
     }
   }
   return out.slice(0, 30);

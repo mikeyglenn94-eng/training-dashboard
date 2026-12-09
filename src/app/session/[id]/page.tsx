@@ -37,6 +37,8 @@ export default async function SessionPage({ params, searchParams }: PageProps<"/
         exercises: (typeof log.exercises === "string" ? JSON.parse(log.exercises) : log.exercises) as Exercise[],
         skipped: (log.skipped ?? []) as string[],
         order: (log.ex_order ?? []) as string[],
+        // null = never saved from the logger, so the plan's supersets apply
+        groups: (log.ex_groups ?? null) as Record<string, string> | null,
       }
     : undefined;
 

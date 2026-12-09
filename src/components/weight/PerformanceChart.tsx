@@ -15,7 +15,7 @@ export default function PerformanceChart({ points, domain }: { points: PerfPoint
   const H = 150;
   const PAD = 14;
   const vals = points.flatMap((p) => [p.strength, p.running]).filter((v): v is number => v != null);
-  if (!vals.length) return <p className="py-6 text-center text-sm text-zinc-500">Log some lifts or runs and your performance shows up here.</p>;
+  if (!vals.length) return <p className="py-6 text-center text-sm text-zinc-500">After 3 sessions on a Block lift, or 3 runs with heart rate, your performance shows up here.</p>;
   // Always include 0 and at least ±2% so small wobbles don't look dramatic.
   const lo = Math.min(-2, ...vals);
   const hi = Math.max(2, ...vals);

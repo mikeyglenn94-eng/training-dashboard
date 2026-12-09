@@ -31,6 +31,7 @@ CREATE INDEX IF NOT EXISTS strength_day ON strength_sessions(day);
 ALTER TABLE strength_sessions ADD COLUMN IF NOT EXISTS planned_id INTEGER;
 ALTER TABLE strength_sessions ADD COLUMN IF NOT EXISTS skipped JSONB NOT NULL DEFAULT '[]';
 ALTER TABLE strength_sessions ADD COLUMN IF NOT EXISTS ex_order JSONB NOT NULL DEFAULT '[]';
+ALTER TABLE strength_sessions ADD COLUMN IF NOT EXISTS ex_groups JSONB;
 CREATE TABLE IF NOT EXISTS planned (
   id SERIAL PRIMARY KEY,
   day TEXT NOT NULL,
