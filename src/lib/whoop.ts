@@ -200,12 +200,14 @@ export async function workoutsBetween(from: string, to: string): Promise<WhoopWo
   return rows.map((r) => ({ id: r.id, day: r.day, start: Number(r.start_epoch), end: Number(r.end_epoch), sport: r.sport, strain: r.strain, avg_hr: r.avg_hr }));
 }
 
-const LIFTING = /weight|lift|strength|power|bodybuild|gym|functional|crossfit/i;
+/** WHOOP activities Mikey logs for a lifting session: Weightlifting, Powerlifting, Bodybuilding (and Strength Trainer). */
+const LIFTING = /weight|powerlift|bodybuild|strength/i;
 
 /**
  * Give each activity the strain of its WHOOP workout.
  * Strava activities: the WHOOP workout that overlaps it most in time (10 min slack either side).
- * Logged lifting sessions (no clock time): a lifting-type WHOOP workout that day, one per session.
+ * Logged lifting sessions (no clock time): a lifting-type WHOOP activity that day (he logs these in WHOOP by
+ * hand), one per session, earliest log with earliest WHOOP activity.
  * A Strava weights recording and the logged session for it may share the same WHOOP workout.
  */
 export function attachStrain(acts: Activity[], workouts: WhoopWorkout[]): Activity[] {
