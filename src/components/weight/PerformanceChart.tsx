@@ -10,12 +10,22 @@ export const pct = (n: number) => `${n > 0.05 ? "+" : n < -0.05 ? "−" : "±"}$
  * Strength and running as % change over the same dates as the weight chart above it.
  * Solid while recent training backs the number, dashed while it's fading from time off.
  */
-export default function PerformanceChart({ points, domain }: { points: PerfPoint[]; domain: [string, string] }) {
+export default function PerformanceChart({ points, domain, only }: { points: PerfPoint[]; domain: [string, string]; only?: Key }) {
+  const keys = only ? [only] : (Object.keys(COLORS) as Key[]);
   const W = 320;
   const H = 150;
   const PAD = 14;
-  const vals = points.flatMap((p) => [p.strength, p.running]).filter((v): v is number => v != null);
-  if (!vals.length) return <p className="py-6 text-center text-sm text-zinc-500">After 3 sessions on a Block lift, or 3 runs with heart rate, your performance shows up here.</p>;
+  const vals = points.flatMap((p) => keys.map((k) => p[k])).filter((v): v is number => v != null);
+  if (!vals.length)
+    return (
+      <p className="py-6 text-center text-sm text-zinc-500">
+        {only === "strength"
+          ? "After 3 sessions on a Block lift, your strength shows up here."
+          : only === "running"
+            ? "After 3 runs with heart rate (not easy runs), your running fitness shows up here."
+            : "After 3 sessions on a Block lift, or 3 runs with heart rate, your performance shows up here."}
+      </p>
+    );
   // Always include 0 and at least ±2% so small wobbles don't look dramatic.
   const lo = Math.min(-2, ...vals);
   const hi = Math.max(2, ...vals);
@@ -56,7 +66,7 @@ export default function PerformanceChart({ points, domain }: { points: PerfPoint
             </text>
           </g>
         ))}
-        {(Object.keys(COLORS) as Key[]).map((k) =>
+        {keys.map((k) =>
           segments(k).map((s, i) => (
             <polyline
               key={`${k}${i}`}
@@ -81,7 +91,7 @@ export default function PerformanceChart({ points, domain }: { points: PerfPoint
 }
 
 /** The small coloured key with each line's latest change. */
-export function PerfKey({ last }: { last: PerfPoint | undefined }) {
+export function PerfKey({ last, only }: { last: PerfPoint | undefined; only?: Key }) {
   const item = (k: Key, name: string, v: number | null | undefined, fading: boolean) => (
     <span className="flex items-center gap-1.5">
       <span className="h-0.5 w-4 rounded" style={{ background: COLORS[k] }} />
@@ -92,8 +102,8 @@ export function PerfKey({ last }: { last: PerfPoint | undefined }) {
   );
   return (
     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
-      {item("strength", "Strength", last?.strength, !!last?.strengthFading)}
-      {item("running", "Running", last?.running, !!last?.runningFading)}
+      {only !== "running" && item("strength", "Strength", last?.strength, !!last?.strengthFading)}
+      {only !== "strength" && item("running", "Running", last?.running, !!last?.runningFading)}
     </div>
   );
 }

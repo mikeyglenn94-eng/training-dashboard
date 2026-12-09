@@ -19,7 +19,7 @@ export const HELP = {
           "Switch between This week and This month at the top.",
           "Each tile shows where you are now, with last week's (or month's) full total underneath to compare.",
           "Running km is measured against your weekly target from Settings, or the km in your planned runs.",
-          "Recovery (once WHOOP is connected): this morning's recovery, last night's sleep and yesterday's strain. Tap it to look back.",
+          "Rings at the top (once WHOOP is connected): last night's sleep, this morning's recovery and today's strain so far. Tap one to see its trend.",
         ],
       },
       {
@@ -129,16 +129,43 @@ export const HELP = {
     ],
   },
   progress: {
-    title: "Progress",
-    intro: "Where your running and lifting are heading, and your goals.",
+    title: "Trends",
+    intro: "Every trend in one place. Use the selector at the top to switch between Goals & review, Running, Strength, Weight, Recovery, Strain and Sleep.",
+    parts: [
+      {
+        h: "Goals & review",
+        items: [
+          "Goals: write up to two. The Coach's review is written around them.",
+          "Coach's review: tap to get a written look at your last 4 weeks.",
+        ],
+      },
+    ],
+  },
+  running: {
+    title: "Running trend",
+    intro: "How your running is going over the last 6 months.",
     parts: [
       {
         h: "What's here",
         items: [
-          "Goals: write up to two. The Coach's review is written around them.",
-          "Coach's review: tap to get a written look at your last 4 weeks.",
-          "Race estimates: 5K, 10K and half marathon times worked out from your best run of 3 km+ in the last 8 weeks. Training runs make them a little cautious.",
-          "Compound lifts: tap one to see your estimated one-rep max over time.",
+          "Race estimates: 5K, 10K and half marathon times from your best run of 3 km+ in the last 8 weeks. Training runs make them a little cautious.",
+          "Km per week: the last 26 weeks. This week is green.",
+          "Running fitness: how fast you run for your heart rate, averaged over your runs, as a % change. Easy and recovery runs are left out.",
+          "After 2 weeks without running the line fades and turns dashed.",
+        ],
+      },
+    ],
+  },
+  strength: {
+    title: "Strength trend",
+    intro: "How your lifting is going.",
+    parts: [
+      {
+        h: "What's here",
+        items: [
+          "Strength line: a running average of every session on your Block planner lifts (the estimated max of your best sets), as a % change.",
+          "After 2 weeks without lifting the line fades and turns dashed.",
+          "Compound lifts: tap one to see its estimated one-rep max over time and every session.",
         ],
       },
     ],
@@ -157,27 +184,25 @@ export const HELP = {
       {
         h: "Performance",
         items: [
-          "Strength: a running average of every session on your Block planner lifts (the estimated max of your best sets), as a % change from the start of the range.",
-          "Running: how fast you run for your heart rate, averaged over your runs. Easy and recovery runs are left out (going by the plan or the run's name).",
-          "Good sessions pull a line up, weaker ones pull it down, so one off day doesn't swing it much.",
-          "Time off counts: after 2 weeks without lifting (or running) the line starts fading, and turns dashed until you train again.",
-          "Read across: did your strength or running go up while your weight went up or down?",
+          "Strength and running lines on the same dates as your weight, as a % change, so you can see if you got stronger or fitter as your weight moved.",
+          "Easy runs are left out. After 2 weeks off a line fades and turns dashed.",
         ],
       },
     ],
   },
   recovery: {
-    title: "Recovery",
-    intro: "Your WHOOP recovery, strain and sleep over time, with the sessions behind the strain.",
+    title: "Recovery, strain and sleep",
+    intro: "Your WHOOP numbers over a week, a month or 6 months.",
     parts: [
       {
         h: "Reading it",
         items: [
-          "Recovery: green 67%+ ready to push, yellow go steady, red take it easy.",
-          "Strain: how hard the whole day was, 0 to 21. Dots above the bars are days you trained.",
-          "The white line on each chart is your 7-day average.",
-          "Tap or slide along any chart to pick a day. The card at the top shows that day and each session's own strain.",
-          "Pick 2W, 1M, 3M or 6M to look further back.",
+          "Average: for the period shown, with the change from the period before.",
+          "‹ › steps back and forward in time. W, M and 6M change the length.",
+          "Bars are days. The white lines are the average for each week (or month).",
+          "Tap or slide along the chart to see a day: its recovery, sleep, strain and the strain of each session.",
+          "Breakdown: how many days fell in each band.",
+          "Recovery: green 67%+ ready to push, yellow go steady, red take it easy. Strain is how hard the whole day was, 0 to 21.",
         ],
       },
     ],

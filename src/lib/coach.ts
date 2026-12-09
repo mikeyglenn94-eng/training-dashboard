@@ -85,9 +85,19 @@ async function describePage(page: string): Promise<string | null> {
     return `the schedule, ${view} view${date ? ` around ${date}` : ""}`;
   }
   if (path.startsWith("/strength")) return "the Block planner (main lifts: rep scheme and target weight for each week of the block, and the heaviest set logged each week)";
-  if (path.startsWith("/progress")) return "the lift progress charts";
-  if (path.startsWith("/recovery")) return "the Recovery page (WHOOP recovery, day strain and sleep charts, with each session's strain)";
-  if (path.startsWith("/weight")) return "the weight page (Garmin scale weight and body fat trends)";
+  if (path.startsWith("/trends")) {
+    const m = url.searchParams.get("m") ?? "overview";
+    const what: Record<string, string> = {
+      overview: "his goals and the Coach's 4-week review",
+      running: "running: race estimates, km per week and running fitness (pace for heart rate)",
+      strength: url.searchParams.get("lift") ? `the history of one lift (${url.searchParams.get("lift")})` : "strength: the Block lifts trend and each compound lift's est. 1RM",
+      weight: "weight and body fat from his Garmin scale, with strength and running performance",
+      recovery: "WHOOP recovery over time",
+      strain: "WHOOP day strain over time",
+      sleep: "WHOOP hours of sleep over time",
+    };
+    return `the Trends tab, showing ${what[m] ?? m}${url.searchParams.get("p") ? ` (${url.searchParams.get("p")} view)` : ""}`;
+  }
   if (path.startsWith("/settings")) return "settings";
   if (path === "/") return `the home screen (${url.searchParams.get("range") === "month" ? "this month" : "this week"})`;
   return null;

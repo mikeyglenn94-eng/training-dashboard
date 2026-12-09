@@ -243,7 +243,7 @@ export async function disconnectStrava() {
 export async function saveGoalsAction(goals: string[]) {
   const { saveGoals } = await import("@/lib/insights");
   await saveGoals(Array.isArray(goals) ? goals.map(String) : []);
-  revalidatePath("/progress");
+  revalidatePath("/trends");
 }
 
 export async function saveWhoopKeys(form: FormData) {

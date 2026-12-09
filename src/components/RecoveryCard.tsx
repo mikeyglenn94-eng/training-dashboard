@@ -9,7 +9,7 @@ const ZONE = {
   none: { color: "#52525b", word: "" },
 } as const;
 
-/** Top of Home: three rings for today, sleep %, recovery % and strain so far (out of 21). Each opens the Recovery page. */
+/** Top of Home: three rings for today, sleep %, recovery % and strain so far (out of 21). Each opens its trend. */
 export default function RecoveryCard({ days }: { days: WhoopDay[] }) {
   const t = days.find((d) => d.day === today());
   const z = ZONE[recoveryZone(t?.recovery ?? null)];
@@ -40,12 +40,12 @@ export default function RecoveryCard({ days }: { days: WhoopDay[] }) {
   );
 }
 
-function Ring({ label, value, fraction, color, sub }: { label: string; value: string | null; fraction: number; color: string; sub: string }) {
+function Ring({ label, value, fraction, color, sub }: { label: "Sleep" | "Recovery" | "Strain"; value: string | null; fraction: number; color: string; sub: string }) {
   const R = 42;
   const C = 2 * Math.PI * R;
   const f = Math.max(0, Math.min(1, fraction));
   return (
-    <Link href="/recovery" className="flex flex-col items-center rounded-2xl py-2 active:bg-white/5">
+    <Link href={`/trends?m=${label.toLowerCase()}`} className="flex flex-col items-center rounded-2xl py-2 active:bg-white/5">
       <svg viewBox="0 0 100 100" className="w-full max-w-[104px]">
         <circle cx="50" cy="50" r={R} fill="none" stroke="#27272a" strokeWidth="7" />
         {f > 0 && (
