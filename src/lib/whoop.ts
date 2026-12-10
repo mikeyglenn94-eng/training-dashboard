@@ -236,7 +236,22 @@ const rowToWorkout = (r: Record<string, unknown>): WhoopWorkout => ({
 
 export async function whoopWorkout(id: string): Promise<WhoopWorkout | null> {
   const [r] = await sql("SELECT * FROM whoop_workouts WHERE id = $1", [id]);
-  return r ? rowToWorkout(r) : null;
+  if (!r) return null;
+  const w = rowToWorkout(r);
+  if (w.zones) return w;
+  // Saved before zones were kept (or before WHOOP scored it): ask WHOOP for this one workout again.
+  try {
+    const [fresh] = toWorkouts([await get(`/activity/workout/${encodeURIComponent(id)}`, {})]);
+    if (fresh?.zones) {
+      await sql("UPDATE whoop_workouts SET strain=$2, avg_hr=$3, max_hr=$4, kj=$5, zones=$6 WHERE id=$1", [
+        id, fresh.strain, fresh.avg_hr, fresh.max_hr ?? null, fresh.kj ?? null, fresh.zones,
+      ]);
+      return { ...w, ...fresh, day: w.day };
+    }
+  } catch (e) {
+    console.error("[whoop workout]", e);
+  }
+  return w;
 }
 
 /** Name for a WHOOP sport, e.g. "functional-fitness" → "Functional fitness". */
@@ -357,7 +372,9 @@ export async function syncWhoopIfStale(minutes = 30) {
   try {
     if (!(await whoopConnected())) return;
     const last = Number((await getSetting("whoop_last_sync")) ?? 0);
-    if (Date.now() - last < minutes * 60_000) return;
+    // Still owed the one-off re-fetch that fills in heart-rate zones: do it now whatever the time.
+    const owed = (await getSetting("whoop_workouts_v")) !== "2";
+    if (!owed && Date.now() - last < minutes * 60_000) return;
     await syncWhoop();
   } catch (e) {
     console.error("[whoop sync]", e);
