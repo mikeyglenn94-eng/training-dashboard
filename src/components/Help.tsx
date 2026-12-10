@@ -95,6 +95,20 @@ export const HELP = {
       },
     ],
   },
+  workout: {
+    title: "Workout",
+    intro: "A workout you logged in WHOOP, with its strain and heart rate.",
+    parts: [
+      {
+        h: "Reading it",
+        items: [
+          "Strain is WHOOP's score for how hard the workout was, out of 21.",
+          "The zones show how long your heart rate spent at each level. Zones 4 and 5 are the hard efforts.",
+          "If you planned a WOD that day, the workout takes its name and counts it as done.",
+        ],
+      },
+    ],
+  },
   block: {
     title: "Block planner",
     intro: "Plan your main lifts week by week for the block, then see how each week actually went.",

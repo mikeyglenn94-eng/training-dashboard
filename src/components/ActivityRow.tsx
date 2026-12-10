@@ -34,11 +34,10 @@ export default function ActivityRow({ a, showDate = true }: { a: Activity; showD
       )}
     </div>
   );
-  return a.source === "manual" ? (
-    <Link href={a.plannedId ? `/session/${a.plannedId}` : `/lifts/${a.id.slice(1)}`}>{body}</Link>
-  ) : (
-    body
-  );
+  if (a.source === "manual") return <Link href={a.plannedId ? `/session/${a.plannedId}` : `/lifts/${a.id.slice(1)}`}>{body}</Link>;
+  // Anything WHOOP recorded opens its heart-rate page.
+  if (a.whoopId) return <Link href={`/workout/${encodeURIComponent(a.whoopId)}`}>{body}</Link>;
+  return body;
 }
 
 function pace(seconds: number, meters: number) {

@@ -26,6 +26,8 @@ export type Activity = {
   start?: number;
   /** WHOOP strain (0-21) of the matching WHOOP workout, if any. */
   strain?: number | null;
+  /** The matching WHOOP workout, for its heart-rate page. */
+  whoopId?: string;
 };
 
 export type Planned = { id: number; day: string; kind: Kind; title: string; notes: string };

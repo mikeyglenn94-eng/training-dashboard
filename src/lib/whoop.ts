@@ -179,7 +179,22 @@ export function toDays(sleeps: Rec[], recoveries: Rec[], cycles: Rec[]): WhoopDa
   return [...days.values()].sort((a, b) => (a.day < b.day ? -1 : 1));
 }
 
-export type WhoopWorkout = { id: string; day: string; start: number; end: number; sport: string; strain: number | null; avg_hr: number | null };
+export type WhoopWorkout = {
+  id: string;
+  day: string;
+  start: number;
+  end: number;
+  sport: string;
+  strain: number | null;
+  avg_hr: number | null;
+  max_hr?: number | null;
+  /** Energy in kilojoules (÷ 4.184 for kcal). */
+  kj?: number | null;
+  /** Seconds in heart-rate zones 0-5. */
+  zones?: number[] | null;
+};
+
+const ZONE_KEYS = ["zero", "one", "two", "three", "four", "five"];
 
 export function toWorkouts(recs: Rec[]): WhoopWorkout[] {
   return recs
@@ -192,23 +207,48 @@ export function toWorkouts(recs: Rec[]): WhoopWorkout[] {
       sport: String(w.sport_name ?? ""),
       strain: w.score_state === "SCORED" ? num(w.score?.strain) : null,
       avg_hr: w.score_state === "SCORED" ? num(w.score?.average_heart_rate) : null,
+      max_hr: w.score_state === "SCORED" ? num(w.score?.max_heart_rate) : null,
+      kj: w.score_state === "SCORED" ? num(w.score?.kilojoule) : null,
+      zones:
+        w.score_state === "SCORED" && w.score?.zone_durations
+          ? ZONE_KEYS.map((k) => Math.round((num(w.score.zone_durations[`zone_${k}_milli`]) ?? 0) / 1000))
+          : null,
     }));
 }
 
 export async function workoutsBetween(from: string, to: string): Promise<WhoopWorkout[]> {
   const rows = await sql("SELECT * FROM whoop_workouts WHERE day >= $1 AND day <= $2 ORDER BY start_epoch", [from, to]);
-  return rows.map((r) => ({ id: r.id, day: r.day, start: Number(r.start_epoch), end: Number(r.end_epoch), sport: r.sport, strain: r.strain, avg_hr: r.avg_hr }));
+  return rows.map(rowToWorkout);
 }
+
+const rowToWorkout = (r: Record<string, unknown>): WhoopWorkout => ({
+  id: String(r.id),
+  day: String(r.day),
+  start: Number(r.start_epoch),
+  end: Number(r.end_epoch),
+  sport: String(r.sport),
+  strain: r.strain == null ? null : Number(r.strain),
+  avg_hr: r.avg_hr == null ? null : Number(r.avg_hr),
+  max_hr: r.max_hr == null ? null : Number(r.max_hr),
+  kj: r.kj == null ? null : Number(r.kj),
+  zones: typeof r.zones === "string" ? JSON.parse(r.zones) : ((r.zones as number[] | null) ?? null),
+});
+
+export async function whoopWorkout(id: string): Promise<WhoopWorkout | null> {
+  const [r] = await sql("SELECT * FROM whoop_workouts WHERE id = $1", [id]);
+  return r ? rowToWorkout(r) : null;
+}
+
+/** Name for a WHOOP sport, e.g. "functional-fitness" → "Functional fitness". */
+export const sportName = (sport: string) => {
+  const t = sport.replace(/[-_]+/g, " ").trim().toLowerCase();
+  return t ? t[0].toUpperCase() + t.slice(1) : "Workout";
+};
 
 /** WHOOP activities Mikey logs for a lifting session: Weightlifting, Powerlifting, Bodybuilding (and Strength Trainer). */
 const LIFTING = /weight|powerlift|bodybuild|strength/i;
 /** WHOOP activities that are a WOD-style workout (functional fitness, CrossFit, HIIT...). */
 const WOD_SPORT = /functional|crossfit|hiit|high.?intensity|circuit|f45|boot.?camp|hyrox/i;
-
-const pretty = (sport: string) => {
-  const t = sport.replace(/[-_]+/g, " ").trim().toLowerCase();
-  return t ? t[0].toUpperCase() + t.slice(1) : "Workout";
-};
 
 /**
  * Give each activity the strain of its WHOOP workout.
@@ -235,6 +275,7 @@ export function attachStrain(acts: Activity[], workouts: WhoopWorkout[]): Activi
     if (best) {
       used.add(best.id);
       a.strain = best.strain;
+      a.whoopId = best.id;
     }
   }
   const liftUsed = new Set<string>();
@@ -244,6 +285,7 @@ export function attachStrain(acts: Activity[], workouts: WhoopWorkout[]): Activi
     if (w) {
       liftUsed.add(w.id);
       a.strain = w.strain;
+      a.whoopId = w.id;
     }
   }
   // WOD-style workouts logged in WHOOP with no Strava recording show up on their own (and count for a
@@ -255,14 +297,15 @@ export function attachStrain(acts: Activity[], workouts: WhoopWorkout[]): Activi
       source: "whoop",
       kind: "wod",
       day: w.day,
-      name: pretty(w.sport),
-      sport: pretty(w.sport),
+      name: sportName(w.sport),
+      sport: sportName(w.sport),
       distance_m: 0,
       moving_s: Math.max(0, w.end - w.start),
       elevation_m: 0,
       avg_hr: w.avg_hr,
       start: w.start,
       strain: w.strain,
+      whoopId: w.id,
     });
   }
   return out.sort((x, y) => (x.day < y.day ? 1 : x.day > y.day ? -1 : (y.start ?? 0) - (x.start ?? 0)));
@@ -273,18 +316,20 @@ export async function syncWhoop(): Promise<number> {
   const last = Number((await getSetting("whoop_last_sync")) ?? 0);
   // First time: the last 6 months. After that: 4 days back, so late scores and edits are picked up.
   const start = last ? new Date(last - 4 * 86400_000).toISOString() : `${addDays(today(), -180)}T00:00:00.000Z`;
+  // Heart-rate zones were added later: fetch 6 months of workouts once more to fill them in.
+  const zonesDone = (await getSetting("whoop_workouts_v")) === "2";
   const [sleeps, recoveries, cycles, workouts] = await Promise.all([
     all("/activity/sleep", start),
     all("/recovery", start),
     all("/cycle", start),
-    all("/activity/workout", start),
+    all("/activity/workout", zonesDone ? start : `${addDays(today(), -180)}T00:00:00.000Z`),
   ]);
   for (const w of toWorkouts(workouts)) {
     await sql(
-      `INSERT INTO whoop_workouts (id, day, start_epoch, end_epoch, sport, strain, avg_hr) VALUES ($1,$2,$3,$4,$5,$6,$7)
+      `INSERT INTO whoop_workouts (id, day, start_epoch, end_epoch, sport, strain, avg_hr, max_hr, kj, zones) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
        ON CONFLICT (id) DO UPDATE SET day=EXCLUDED.day, start_epoch=EXCLUDED.start_epoch, end_epoch=EXCLUDED.end_epoch,
-         sport=EXCLUDED.sport, strain=EXCLUDED.strain, avg_hr=EXCLUDED.avg_hr`,
-      [w.id, w.day, w.start, w.end, w.sport, w.strain, w.avg_hr],
+         sport=EXCLUDED.sport, strain=EXCLUDED.strain, avg_hr=EXCLUDED.avg_hr, max_hr=EXCLUDED.max_hr, kj=EXCLUDED.kj, zones=EXCLUDED.zones`,
+      [w.id, w.day, w.start, w.end, w.sport, w.strain, w.avg_hr, w.max_hr ?? null, w.kj ?? null, w.zones ?? null],
     );
   }
   const days = toDays(sleeps, recoveries, cycles);
@@ -303,6 +348,7 @@ export async function syncWhoop(): Promise<number> {
     );
   }
   await setSetting("whoop_last_sync", String(Date.now()));
+  await setSetting("whoop_workouts_v", "2");
   return days.length;
 }
 

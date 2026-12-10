@@ -3,9 +3,9 @@ import { notFound, redirect } from "next/navigation";
 import Shell from "@/components/Shell";
 import PlanEditButton from "@/components/PlanEditButton";
 import { sql } from "@/lib/db";
-import { activitiesBetween } from "@/lib/data";
+import { activitiesBetween, plannedBetween, withWods } from "@/lib/data";
 import { scheduleBack } from "@/lib/back";
-import { duration, label } from "@/lib/dates";
+import { duration, label, today } from "@/lib/dates";
 import { compareLaps, diffColor, plannedKm, secToPace, targetPaces } from "@/lib/running";
 import { km, sportToKind, type Kind } from "@/lib/sports";
 import { activityLaps, syncIfStale } from "@/lib/strava";
@@ -22,6 +22,12 @@ export default async function RunPage({ params, searchParams }: PageProps<"/run/
   if (!p) redirect(scheduleBack(sp.back, ""));
   if (p.kind === "strength") redirect(`/session/${n}${sp.back ? `?back=${encodeURIComponent(String(sp.back))}` : ""}`);
   const back = scheduleBack(sp.back, p.day);
+  // A WOD done and logged in WHOOP: show that workout's page.
+  if (p.kind === "wod") {
+    const [acts, planned] = await Promise.all([activitiesBetween(p.day, p.day), plannedBetween(p.day, p.day)]);
+    const w = withWods(acts, planned, today()).find((a) => a.plannedId === n && a.source === "whoop");
+    if (w?.whoopId) redirect(`/workout/${encodeURIComponent(w.whoopId)}?back=${encodeURIComponent(back)}`);
+  }
 
   await syncIfStale();
   const rows = await sql("SELECT * FROM activities WHERE day = $1 ORDER BY start_epoch", [p.day]);
