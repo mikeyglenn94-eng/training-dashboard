@@ -1,4 +1,5 @@
 /** Lift board data: one row per main lift, one cell per week (scheme + target), plus what was logged. */
+import { mainSets, setText } from "./sets";
 import { sql } from "@/lib/db";
 import { addDays, diffDays, today, weekStart } from "@/lib/dates";
 import type { Exercise } from "@/lib/data";
@@ -68,12 +69,12 @@ export async function boardActuals(b: Board): Promise<Record<string, (Top | null
     for (const e of parse<Exercise[]>(r.exercises, [])) {
       for (const l of b.lifts) {
         if (!counts(l, e.name)) continue;
-        for (const s of e.sets) {
+        for (const s of mainSets(e.sets)) {
           if (s.weight == null) continue;
           const cur = out[l.id][w];
           if (!cur || s.weight > cur.weight || (s.weight === cur.weight && (s.reps ?? 0) > (cur.reps ?? 0)))
-            out[l.id][w] = { weight: s.weight, reps: s.reps ?? null, day: r.day, sets: e.sets.map((x) => `${x.weight ?? "BW"}×${x.reps ?? "?"}`).join(", "),
-              list: e.sets.filter((x) => x.weight != null || x.reps != null).map((x) => ({ weight: x.weight ?? null, reps: x.reps ?? null })),
+            out[l.id][w] = { weight: s.weight, reps: s.reps ?? null, day: r.day, sets: setText(e.sets),
+              list: mainSets(e.sets).filter((x) => x.weight != null || x.reps != null).map((x) => ({ weight: x.weight ?? null, reps: x.reps ?? null })),
             };
         }
       }

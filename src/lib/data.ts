@@ -3,8 +3,10 @@ import { sql } from "./db";
 import { sportToKind, type Kind } from "./sports";
 import { parsePlan } from "@/lib/plan";
 import { plannedKm } from "@/lib/running";
+import { mainSets } from "@/lib/sets";
 
-export type SetEntry = { weight: number | null; reps: number | null };
+/** `drop`: a drop set, done straight after the set before it at a lighter weight (see lib/sets.ts). */
+export type SetEntry = { weight: number | null; reps: number | null; drop?: boolean };
 export type Exercise = { name: string; sets: SetEntry[]; note?: string };
 
 export type Activity = {
@@ -136,7 +138,7 @@ export function completion(p: Planned, acts: Activity[]): Completion {
     const log =
       acts.find((a) => a.source === "manual" && a.plannedId === p.id) ??
       acts.find((a) => a.source === "manual" && a.day === p.day && !a.plannedId);
-    const done = (log?.exercises ?? []).reduce((t, e) => t + e.sets.length, 0);
+    const done = (log?.exercises ?? []).reduce((t, e) => t + mainSets(e.sets).length, 0);
     const planned = parsePlan(p.notes).reduce((t, e) => t + e.sets, 0);
     if (done) pct = planned ? done / planned : 1;
     // Lifting recorded on a watch but not logged here: something was done, amount unknown.

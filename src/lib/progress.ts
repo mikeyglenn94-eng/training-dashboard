@@ -1,3 +1,4 @@
+import { mainSets, setText } from "./sets";
 import { sql } from "./db";
 import type { Exercise } from "./data";
 
@@ -34,7 +35,7 @@ export async function liftHistory(): Promise<Lift[]> {
     const ex: Exercise[] = typeof r.exercises === "string" ? JSON.parse(r.exercises) : r.exercises;
     for (const e of ex ?? []) {
       const key = e.name.trim().toLowerCase();
-      const good = e.sets.filter((s) => (s.weight ?? 0) > 0 && (s.reps ?? 0) > 0 && (s.reps ?? 0) <= 12);
+      const good = mainSets(e.sets).filter((s) => (s.weight ?? 0) > 0 && (s.reps ?? 0) > 0 && (s.reps ?? 0) <= 12);
       if (!key || !good.length || !isCompound(e.name)) continue;
       const top = good.reduce((a, b) => (e1rm(b.weight!, b.reps!) > e1rm(a.weight!, a.reps!) ? b : a));
       const point: Point = {
@@ -42,7 +43,7 @@ export async function liftHistory(): Promise<Lift[]> {
         weight: top.weight!,
         reps: top.reps!,
         e1rm: e1rm(top.weight!, top.reps!),
-        sets: e.sets.map((s) => `${s.weight ?? "BW"}×${s.reps ?? "?"}`).join(", "),
+        sets: setText(e.sets),
       };
       const lift = map.get(key) ?? { key, name: e.name.trim(), points: [], best: point, last: point };
       // Two sessions on one day: keep the better one.

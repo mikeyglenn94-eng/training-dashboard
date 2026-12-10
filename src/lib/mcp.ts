@@ -2,6 +2,7 @@
  * The Claude connector: a small MCP server (JSON-RPC over Streamable HTTP, stateless, JSON responses)
  * so Mikey's Claude app can read and change his training. Served at /api/mcp (see route.ts).
  */
+import { mainSets } from "./sets";
 import { revalidatePath } from "next/cache";
 import { sql } from "@/lib/db";
 import { activitiesBetween, completion, plannedBetween, withWods } from "@/lib/data";
@@ -165,7 +166,14 @@ export const TOOLS: Tool[] = [
               note: { type: "string", description: "Optional note on this exercise, e.g. how it felt" },
               sets: {
                 type: "array",
-                items: { type: "object", properties: { weight: { type: ["number", "null"] }, reps: { type: ["number", "null"] } } },
+                items: {
+                  type: "object",
+                  properties: {
+                    weight: { type: ["number", "null"] },
+                    reps: { type: ["number", "null"] },
+                    drop: { type: "boolean", description: "true if this is a drop set: done straight after the set before it at a lighter weight" },
+                  },
+                },
               },
             },
             required: ["name", "sets"],
@@ -202,7 +210,7 @@ export const TOOLS: Tool[] = [
         ]);
       }
       changed();
-      return { saved: { day, title: title || "Strength", planned_id: plannedId, sets: exercises.reduce((t, e) => t + e.sets.length, 0) } };
+      return { saved: { day, title: title || "Strength", planned_id: plannedId, sets: exercises.reduce((t, e) => t + mainSets(e.sets).length, 0) } };
     },
   },
   {

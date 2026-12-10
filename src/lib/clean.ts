@@ -13,9 +13,11 @@ export function cleanExercises(raw: unknown): Exercise[] {
       name: String(e?.name ?? "").trim().slice(0, 80),
       note: String(e?.note ?? "").trim().slice(0, 500) || undefined,
       sets: (Array.isArray(e?.sets) ? e.sets : [])
-        .map((s: { weight?: unknown; reps?: unknown }) => ({ weight: num(s?.weight), reps: num(s?.reps) }))
+        .map((s: { weight?: unknown; reps?: unknown; drop?: unknown }) => ({ weight: num(s?.weight), reps: num(s?.reps), ...(s?.drop === true ? { drop: true } : {}) }))
         .filter((s: { weight: number | null; reps: number | null }) => s.weight !== null || s.reps !== null)
-        .slice(0, 30),
+        // A drop always follows a set: one left first (its set was removed) becomes a normal set.
+        .map((s: { weight: number | null; reps: number | null; drop?: boolean }, i: number) => (i === 0 && s.drop ? { weight: s.weight, reps: s.reps } : s))
+        .slice(0, 40),
     }))
     // Keep an exercise with a note even before any sets are logged.
     .filter((e) => e.name && (e.sets.length || e.note))

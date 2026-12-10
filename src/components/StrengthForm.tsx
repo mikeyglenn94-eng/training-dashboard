@@ -7,9 +7,11 @@ import type { Exercise, SetEntry } from "@/lib/data";
 import type { PlannedExercise } from "@/lib/plan";
 import { nameKey } from "@/lib/board-core";
 import type { Hint } from "@/lib/board";
+import { setText } from "@/lib/sets";
 import { groupMap, groupPlaces, regroupAfterDrop, tidy, toggleLink } from "@/lib/groups";
 
-type Row = { weight: string; reps: string };
+/** One set row. `drop`: a drop set done straight after the row above it. */
+type Row = { weight: string; reps: string; drop?: boolean };
 type Draft = { uid: string; group?: string; planName?: string; name: string; note: string; target: string; repsHint: string; weightHint: string; repsList?: string[]; sets: Row[] };
 
 /** A stable id per exercise card, so dragging and open notes follow the card, not its position. */
@@ -26,7 +28,7 @@ const fromLogged = (e: Exercise, plan?: PlannedExercise): Draft => ({
   repsHint: plan?.repsHint ?? "",
   weightHint: plan?.weightHint ?? "",
   repsList: plan?.repsList,
-  sets: e.sets.map((s) => ({ weight: s.weight?.toString() ?? "", reps: s.reps?.toString() ?? "" })),
+  sets: e.sets.map((s) => ({ weight: s.weight?.toString() ?? "", reps: s.reps?.toString() ?? "", ...(s.drop ? { drop: true } : {}) })),
 });
 
 const fromPlan = (p: PlannedExercise): Draft => ({
@@ -59,7 +61,7 @@ function startingList(plan: PlannedExercise[], logged?: Logged): Draft[] {
     const e = logged.exercises.find((x) => key(x.name) === key(p.name));
     if (!e) return fromPlan(p);
     const d = fromLogged(e, p);
-    while (d.sets.length < p.sets) d.sets.push({ weight: "", reps: "" });
+    while (d.sets.filter((x) => !x.drop).length < p.sets) d.sets.push({ weight: "", reps: "" });
     return d;
   });
   const extras = logged.exercises.filter((e) => !plan.some((p) => key(p.name) === key(e.name))).map((e) => fromLogged(e));
@@ -118,7 +120,7 @@ export default function StrengthForm({
     .filter((p) => !exercises.some((e) => key(e.name) === key(p.name) || (e.planName && key(e.planName) === key(p.name) && unlogged(e))))
     .map((p) => key(p.name));
   const skippedJson = JSON.stringify(skipped);
-  const toSave = exercises.map((e) => ({ group: e.group, planName: e.planName, name: e.name, note: e.note.trim() || undefined, sets: e.sets.map((s) => ({ weight: s.weight, reps: s.reps })) }));
+  const toSave = exercises.map((e) => ({ group: e.group, planName: e.planName, name: e.name, note: e.note.trim() || undefined, sets: e.sets.map((s) => ({ weight: s.weight, reps: s.reps, ...(s.drop ? { drop: true } : {}) })) }));
   const payload = JSON.stringify(toSave);
   const orderJson = JSON.stringify(exercises.map((e) => e.name.trim()).filter(Boolean));
   const groupsJson = JSON.stringify(groupMap(exercises));
@@ -371,7 +373,11 @@ export default function StrengthForm({
         const empty = ex.sets.every((x) => x.weight === "" && x.reps === "");
         const compact = !!preview;
         const isLifted = lifted === ex.uid;
-        const done = ex.sets.filter((x) => x.weight !== "" || x.reps !== "").length;
+        const mains = ex.sets.filter((x) => !x.drop);
+        const done = mains.filter((x) => x.weight !== "" || x.reps !== "").length;
+        // Each row's set number (0-based) among the working sets; a drop shares its set's number.
+        const setIdx: number[] = [];
+        ex.sets.forEach((x, k) => setIdx.push(k === 0 ? 0 : x.drop ? setIdx[k - 1] : setIdx[k - 1] + 1));
         const gp = isLifted ? null : (placeOf.get(ex.uid) ?? null);
         const joinUp = !!gp && gp.pos > 1;
         const joinDown = !!gp && gp.pos < gp.size;
@@ -419,7 +425,7 @@ export default function StrengthForm({
                 <p className="min-w-0 flex-1 truncate font-semibold">
                   {ex.name || "New exercise"}
                   <span className="ml-2 text-sm font-normal text-zinc-500">
-                    {done ? `${done}/${ex.sets.length} sets` : `${ex.sets.length} ${ex.sets.length === 1 ? "set" : "sets"}`}
+                    {done ? `${done}/${mains.length} sets` : `${mains.length} ${mains.length === 1 ? "set" : "sets"}`}
                   </span>
                 </p>
               ) : (
@@ -481,7 +487,7 @@ export default function StrengthForm({
             {!compact && prev && prev.day !== day && (
               <div className="flex items-center justify-between gap-2 text-sm text-zinc-400">
                 <span className="min-w-0">
-                  <span className="block truncate">Last time: {prev.sets.map((s) => `${s.weight ?? "BW"}×${s.reps ?? "?"}`).join(", ")}</span>
+                  <span className="block truncate">Last time: {setText(prev.sets)}</span>
                   {prev.note && <span className="block truncate text-xs italic text-zinc-500">“{prev.note}”</span>}
                 </span>
                 <button
@@ -489,7 +495,7 @@ export default function StrengthForm({
                   onClick={() =>
                     update(i, (d) => ({
                       ...d,
-                      sets: prev.sets.map((s) => ({ weight: s.weight?.toString() ?? "", reps: s.reps?.toString() ?? "" })),
+                      sets: prev.sets.map((s) => ({ weight: s.weight?.toString() ?? "", reps: s.reps?.toString() ?? "", ...(s.drop ? { drop: true } : {}) })),
                     }))
                   }
                   className="shrink-0 rounded-lg bg-white/5 px-2.5 py-1 text-xs font-medium text-lime-400"
@@ -509,28 +515,40 @@ export default function StrengthForm({
             </div>
             {ex.sets.map((s, k) => {
               const filled = s.weight !== "" || s.reps !== "";
+              const n = setIdx[k];
+              // A drop's suggested weight: about 80% of the row above, to the nearest 2.5 kg.
+              const above = k > 0 ? parseFloat((ex.sets[k - 1].weight || "").replace(",", ".")) : NaN;
+              const dropHint = Number.isFinite(above) && above > 0 ? String(Math.round((above * 0.8) / 2.5) * 2.5) : "kg";
               return (
-                <div key={k} className="grid grid-cols-[2rem_1fr_1fr_2rem] items-center gap-2">
-                  <span className={`text-center text-sm font-medium ${filled ? "text-lime-400" : "text-zinc-500"}`}>{k + 1}</span>
+                <div key={k} className={`grid grid-cols-[2rem_1fr_1fr_2rem] items-center gap-2 ${s.drop ? "-mt-1" : ""}`}>
+                  {s.drop ? (
+                    <span className={`text-center text-[11px] font-semibold leading-tight ${filled ? "text-amber-400" : "text-amber-400/50"}`} title="Drop set">
+                      ↘<br />drop
+                    </span>
+                  ) : (
+                    <span className={`text-center text-sm font-medium ${filled ? "text-lime-400" : "text-zinc-500"}`}>{n + 1}</span>
+                  )}
                   <input
                     inputMode="decimal"
                     value={s.weight}
                     onChange={(e) => setRow(i, k, { weight: e.target.value })}
-                    placeholder={bp?.[k]?.weight != null ? String(bp[k].weight) : ex.weightHint || (k > 0 && ex.sets[k - 1].weight) || "kg"}
-                    className="input py-2.5 text-center tabular-nums"
+                    placeholder={s.drop ? dropHint : bp?.[n]?.weight != null ? String(bp[n].weight) : ex.weightHint || (k > 0 && ex.sets[k - 1].weight) || "kg"}
+                    aria-label={s.drop ? `Drop set ${n + 1} kg` : `Set ${n + 1} kg`}
+                    className={`input py-2.5 text-center tabular-nums ${s.drop ? "border-amber-400/30" : ""}`}
                   />
                   <input
                     inputMode="numeric"
                     value={s.reps}
                     onChange={(e) => setRow(i, k, { reps: e.target.value })}
-                    placeholder={bp?.[k]?.reps != null ? String(bp[k].reps) : ex.repsList?.[k] || ex.repsHint || "reps"}
-                    className="input py-2.5 text-center tabular-nums"
+                    placeholder={s.drop ? "reps" : bp?.[n]?.reps != null ? String(bp[n].reps) : ex.repsList?.[n] || ex.repsHint || "reps"}
+                    aria-label={s.drop ? `Drop set ${n + 1} reps` : `Set ${n + 1} reps`}
+                    className={`input py-2.5 text-center tabular-nums ${s.drop ? "border-amber-400/30" : ""}`}
                   />
                   <button
                     type="button"
-                    onClick={() => update(i, (d) => ({ ...d, sets: d.sets.length > 1 ? d.sets.filter((_, m) => m !== k) : d.sets }))}
+                    onClick={() => update(i, (d) => ({ ...d, sets: d.sets.length > 1 ? d.sets.filter((_, m) => m !== k).map((x, m) => (m === 0 && x.drop ? { weight: x.weight, reps: x.reps } : x)) : d.sets }))}
                     className="text-lg text-zinc-600 active:text-rose-400"
-                    aria-label="Remove set"
+                    aria-label={s.drop ? "Remove drop set" : "Remove set"}
                   >
                     ×
                   </button>
@@ -541,13 +559,15 @@ export default function StrengthForm({
               {(() => {
                 // Autofill: copy the last filled set's weight into every empty set after it, and fill the reps
                 // with what each set calls for (block plan, then pyramid reps), else the same reps again.
-                const src = ex.sets.findLastIndex((x) => x.weight !== "" || x.reps !== "");
-                const canFill = src >= 0 && ex.sets.slice(src + 1).some((x) => x.weight === "" && x.reps === "");
+                const src = ex.sets.findLastIndex((x) => !x.drop && (x.weight !== "" || x.reps !== ""));
+                const canFill = src >= 0 && ex.sets.slice(src + 1).some((x) => !x.drop && x.weight === "" && x.reps === "");
                 if (!canFill) return null;
                 const fixedReps = /^\d+$/.test(ex.repsHint) ? ex.repsHint : "";
-                const repsFor = (m: number) =>
-                  (bp?.[m]?.reps != null ? String(bp[m].reps) : "") || ex.repsList?.[m] || ex.sets[src].reps || fixedReps;
-                const targets = ex.sets.map((x, m) => m > src && x.weight === "" && x.reps === "");
+                const repsFor = (m: number) => {
+                  const n = setIdx[m];
+                  return (bp?.[n]?.reps != null ? String(bp[n].reps) : "") || ex.repsList?.[n] || ex.sets[src].reps || fixedReps;
+                };
+                const targets = ex.sets.map((x, m) => m > src && !x.drop && x.weight === "" && x.reps === "");
                 const repsShown = [...new Set(targets.flatMap((t, m) => (t ? [repsFor(m) || "?"] : [])))];
                 return (
                   <button
@@ -559,7 +579,7 @@ export default function StrengthForm({
                           targets[m]
                             ? { weight: d.sets[src].weight, reps: repsFor(m) }
                             : m === src && x.reps === "" // only the weight typed in the first set: give it its reps too
-                              ? { ...x, reps: (bp?.[m]?.reps != null ? String(bp[m].reps) : "") || ex.repsList?.[m] || fixedReps }
+                              ? { ...x, reps: (bp?.[setIdx[m]]?.reps != null ? String(bp[setIdx[m]].reps) : "") || ex.repsList?.[setIdx[m]] || fixedReps }
                               : x,
                         ),
                       }))
@@ -572,10 +592,23 @@ export default function StrengthForm({
               })()}
               <button
                 type="button"
-                onClick={() => update(i, (d) => ({ ...d, sets: [...d.sets, { ...(d.sets[d.sets.length - 1] ?? { weight: "", reps: "" }) }] }))}
+                onClick={() =>
+                  update(i, (d) => {
+                    const lastMain = d.sets.findLast((x) => !x.drop);
+                    return { ...d, sets: [...d.sets, { weight: lastMain?.weight ?? "", reps: lastMain?.reps ?? "" }] };
+                  })
+                }
                 className="flex-1 rounded-xl border border-dashed border-white/10 py-2 text-sm text-zinc-400 active:bg-white/5"
               >
                 + Add set
+              </button>
+              <button
+                type="button"
+                onClick={() => update(i, (d) => ({ ...d, sets: [...d.sets, { weight: "", reps: "", drop: true }] }))}
+                className="shrink-0 rounded-xl border border-dashed border-amber-400/30 px-3 py-2 text-sm text-amber-400/90 active:bg-white/5"
+                aria-label="Add a drop set to the last set"
+              >
+                ↘ Drop
               </button>
             </div>
             </>

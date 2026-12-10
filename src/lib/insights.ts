@@ -2,6 +2,7 @@
  * Progress page brains: race time estimates from recent Strava runs, the person's goals, and the
  * facts of the last 4 weeks that Claude turns into a written review (see /api/insights).
  */
+import { mainSets, setText } from "./sets";
 import { activitiesBetween, completion, plannedBetween, withWods, type Activity } from "@/lib/data";
 import { addDays, label, today, weekStart } from "@/lib/dates";
 import { getSetting, setSetting } from "@/lib/db";
@@ -122,7 +123,7 @@ export async function trainingDigest(): Promise<string> {
     const cardio = inWeek.filter((a) => a.source !== "manual" && a.kind !== "strength");
     const logs = inWeek.filter((a) => a.source === "manual");
     const watchLift = inWeek.filter((a) => a.source === "strava" && a.kind === "strength");
-    const sets = logs.reduce((t, a) => t + (a.exercises ?? []).reduce((u, e) => u + e.sets.length, 0), 0);
+    const sets = logs.reduce((t, a) => t + (a.exercises ?? []).reduce((u, e) => u + mainSets(e.sets).length, 0), 0);
     const liftMin = watchLift.length ? watchLift.reduce((t, a) => t + a.moving_s / 60, 0) : sets * MIN_PER_SET;
     const runKm = runs.reduce((t, a) => t + a.distance_m, 0) / 1000;
     const cardioMin = cardio.reduce((t, a) => t + a.moving_s / 60, 0);
@@ -140,7 +141,7 @@ export async function trainingDigest(): Promise<string> {
     for (const a of [...inWeek].sort((x, y) => (x.day < y.day ? -1 : 1))) {
       const d = label(a.day, { weekday: "short", day: "numeric" });
       if (a.source === "manual")
-        out.push(`- ${d} lifting "${a.name}": ${(a.exercises ?? []).map((e) => `${e.name} ${e.sets.map((s) => `${s.weight ?? "BW"}×${s.reps ?? "?"}`).join(",")}${e.note ? ` (note: ${e.note})` : ""}`).join("; ")}${a.strain != null ? ` [WHOOP strain ${a.strain.toFixed(1)}]` : ""}`);
+        out.push(`- ${d} lifting "${a.name}": ${(a.exercises ?? []).map((e) => `${e.name} ${setText(e.sets, ",")}${e.note ? ` (note: ${e.note})` : ""}`).join("; ")}${a.strain != null ? ` [WHOOP strain ${a.strain.toFixed(1)}]` : ""}`);
       else if (a.source === "plan") out.push(`- ${d} WOD "${a.name}" (counted as 15 min)`);
       else
         out.push(

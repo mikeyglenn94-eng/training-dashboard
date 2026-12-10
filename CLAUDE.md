@@ -58,3 +58,5 @@ His coach sends the week's plan (usually pasted into chat, or by email). Load it
 - Rest timer in the strength logger.
 - Auto-load coach plan emails each morning (needs the coach's name/email).
 - Show the pace result on the schedule card ("4:24 vs 4:22").
+
+- **Drop sets**: a logged set with `drop: true` is a drop from the set before it (`src/lib/sets.ts`: `mainSets`, `setText` → "30×10 ↘ 20×8"). Logger: "↘ Drop" button adds one after the last row (amber, suggested weight ~80% of the row above). Drops count for tonnage but not for set counts/completion, best sets, e1RM or the Block board's top set. `cleanExercises` keeps `drop` (a drop left first becomes a normal set); `log_lifting` accepts `drop`.

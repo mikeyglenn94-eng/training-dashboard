@@ -63,6 +63,7 @@ export const HELP = {
         items: [
           "It saves by itself a moment after every change, even without signal (it catches up later).",
           "Autofill copies your last weight into the empty sets below and fills the planned reps.",
+          "Drop set: after a set, tap ↘ Drop and type the lighter weight and reps. Tap it again for a second drop. Drops count towards volume but not as extra sets.",
           "Last time shows what you did before. Same again fills it straight in.",
           "Use plan fills the sets from your Block planner for this week.",
           "+ Note adds a note to an exercise. Next time you'll see it under Last time.",
