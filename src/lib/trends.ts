@@ -14,9 +14,10 @@ export const METRICS = [
   { id: "recovery", label: "Recovery" },
   { id: "strain", label: "Strain" },
   { id: "sleep", label: "Sleep" },
+  { id: "calories", label: "Calories" },
 ] as const;
 export type MetricId = (typeof METRICS)[number]["id"];
-export type WhoopMetric = "recovery" | "strain" | "sleep";
+export type WhoopMetric = "recovery" | "strain" | "sleep" | "calories";
 
 export const PERIODS = [
   { id: "w", label: "W", days: 7, word: "week" },
@@ -83,6 +84,22 @@ export const WHOOP_METRICS: Record<
       { name: "7 to 8 hours", test: (v) => v >= 7 && v < 8, color: "#a78bfa" },
       { name: "6 to 7 hours", test: (v) => v >= 6 && v < 7, color: "#c4b5fd" },
       { name: "Under 6 hours", test: (v) => v < 6, color: "#ddd6fe" },
+    ],
+  },
+  calories: {
+    title: "Calories burned",
+    max: 5000,
+    ticks: [0, 1000, 2000, 3000, 4000, 5000],
+    fmt: (v) => Math.round(v).toLocaleString("en-GB"),
+    delta: (v) => Math.abs(Math.round(v)).toLocaleString("en-GB"),
+    color: "#fb923c",
+    // Today's total is still going up.
+    skipToday: true,
+    bands: [
+      { name: "4,000 or more", test: (v) => v >= 4000, color: "#ea580c" },
+      { name: "3,000 to 4,000", test: (v) => v >= 3000 && v < 4000, color: "#fb923c" },
+      { name: "2,500 to 3,000", test: (v) => v >= 2500 && v < 3000, color: "#fdba74" },
+      { name: "Under 2,500", test: (v) => v < 2500, color: "#fed7aa" },
     ],
   },
 };

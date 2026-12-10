@@ -11,6 +11,7 @@ export type DayDetail = {
   sleep: number | null;
   sleepPerf: number | null;
   strain: number | null;
+  kcal: number | null;
   sessions: { name: string; kind: string; strain: number | null }[];
 };
 
@@ -74,7 +75,7 @@ export default function WhoopChart({
           <g key={t}>
             <line x1={LEFT} x2={W} y1={y(t)} y2={y(t)} stroke="#27272a" />
             <text x={0} y={y(t) + 3} fontSize="9" fill="#71717a">
-              {metric === "recovery" ? `${t}%` : metric === "sleep" ? `${t}h` : t}
+              {metric === "recovery" ? `${t}%` : metric === "sleep" ? `${t}h` : metric === "calories" ? (t ? `${t / 1000}k` : 0) : t}
             </text>
           </g>
         ))}
@@ -126,10 +127,11 @@ export default function WhoopChart({
           <p className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
             {label(d.day, { weekday: "long", day: "numeric", month: "short" })}
           </p>
-          <div className="mt-1.5 grid grid-cols-3 gap-2 text-sm">
+          <div className="mt-1.5 grid grid-cols-4 gap-2 text-sm">
             <Stat name="Recovery" value={d.recovery != null ? `${Math.round(d.recovery)}%` : "–"} color={d.recovery != null ? zoneColor(d.recovery) : undefined} />
             <Stat name="Sleep" value={d.sleep != null ? duration(d.sleep) : "–"} />
             <Stat name="Strain" value={d.strain != null ? d.strain.toFixed(1) : "–"} color="#38bdf8" />
+            <Stat name="Calories" value={d.kcal != null ? Math.round(d.kcal).toLocaleString("en-GB") : "–"} color="#fb923c" />
           </div>
           {d.sessions.length > 0 && (
             <ul className="mt-2.5 space-y-1 border-t border-white/5 pt-2.5">

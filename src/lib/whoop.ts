@@ -120,6 +120,8 @@ export type WhoopDay = {
   sleep_eff: number | null;
   resp_rate: number | null;
   strain: number | null;
+  /** Calories burned that whole day (WHOOP cycle energy). */
+  kcal: number | null;
 };
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -130,7 +132,7 @@ export function toDays(sleeps: Rec[], recoveries: Rec[], cycles: Rec[]): WhoopDa
   const row = (day: string) => {
     let d = days.get(day);
     if (!d) {
-      d = { day, recovery: null, hrv: null, rhr: null, spo2: null, skin_temp: null, sleep_s: null, in_bed_s: null, sleep_perf: null, sleep_eff: null, resp_rate: null, strain: null };
+      d = { day, recovery: null, hrv: null, rhr: null, spo2: null, skin_temp: null, sleep_s: null, in_bed_s: null, sleep_perf: null, sleep_eff: null, resp_rate: null, strain: null, kcal: null };
       days.set(day, d);
     }
     return d;
@@ -172,9 +174,11 @@ export function toDays(sleeps: Rec[], recoveries: Rec[], cycles: Rec[]): WhoopDa
   // A cycle starts when you fall asleep, so its strain belongs to the day after that sleep.
   for (const c of cycles) {
     const strain = num(c.score?.strain);
-    if (strain == null || !c.start) continue;
+    const kj = num(c.score?.kilojoule);
+    if ((strain == null && kj == null) || !c.start) continue;
     const day = cycleDay.get(Number(c.id)) ?? localDay(c.start, c.timezone_offset, 12);
-    row(day).strain = strain;
+    if (strain != null) row(day).strain = strain;
+    if (kj != null) row(day).kcal = Math.round(kj / 4.184);
   }
   return [...days.values()].sort((a, b) => (a.day < b.day ? -1 : 1));
 }
@@ -333,10 +337,12 @@ export async function syncWhoop(): Promise<number> {
   const start = last ? new Date(last - 4 * 86400_000).toISOString() : `${addDays(today(), -180)}T00:00:00.000Z`;
   // Heart-rate zones were added later: fetch 6 months of workouts once more to fill them in.
   const zonesDone = (await getSetting("whoop_workouts_v")) === "2";
+  // Daily calories were added later too: fetch 6 months of cycles once more.
+  const kcalDone = (await getSetting("whoop_days_v")) === "2";
   const [sleeps, recoveries, cycles, workouts] = await Promise.all([
-    all("/activity/sleep", start),
-    all("/recovery", start),
-    all("/cycle", start),
+    all("/activity/sleep", kcalDone ? start : `${addDays(today(), -180)}T00:00:00.000Z`),
+    all("/recovery", kcalDone ? start : `${addDays(today(), -180)}T00:00:00.000Z`),
+    all("/cycle", kcalDone ? start : `${addDays(today(), -180)}T00:00:00.000Z`),
     all("/activity/workout", zonesDone ? start : `${addDays(today(), -180)}T00:00:00.000Z`),
   ]);
   for (const w of toWorkouts(workouts)) {
@@ -350,20 +356,21 @@ export async function syncWhoop(): Promise<number> {
   const days = toDays(sleeps, recoveries, cycles);
   for (const d of days) {
     await sql(
-      `INSERT INTO whoop_days (day, recovery, hrv, rhr, spo2, skin_temp, sleep_s, in_bed_s, sleep_perf, sleep_eff, resp_rate, strain, updated_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, now())
+      `INSERT INTO whoop_days (day, recovery, hrv, rhr, spo2, skin_temp, sleep_s, in_bed_s, sleep_perf, sleep_eff, resp_rate, strain, kcal, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13, now())
        ON CONFLICT (day) DO UPDATE SET
          recovery = COALESCE(EXCLUDED.recovery, whoop_days.recovery), hrv = COALESCE(EXCLUDED.hrv, whoop_days.hrv),
          rhr = COALESCE(EXCLUDED.rhr, whoop_days.rhr), spo2 = COALESCE(EXCLUDED.spo2, whoop_days.spo2),
          skin_temp = COALESCE(EXCLUDED.skin_temp, whoop_days.skin_temp), sleep_s = COALESCE(EXCLUDED.sleep_s, whoop_days.sleep_s),
          in_bed_s = COALESCE(EXCLUDED.in_bed_s, whoop_days.in_bed_s), sleep_perf = COALESCE(EXCLUDED.sleep_perf, whoop_days.sleep_perf),
          sleep_eff = COALESCE(EXCLUDED.sleep_eff, whoop_days.sleep_eff), resp_rate = COALESCE(EXCLUDED.resp_rate, whoop_days.resp_rate),
-         strain = COALESCE(EXCLUDED.strain, whoop_days.strain), updated_at = now()`,
-      [d.day, d.recovery, d.hrv, d.rhr, d.spo2, d.skin_temp, d.sleep_s, d.in_bed_s, d.sleep_perf, d.sleep_eff, d.resp_rate, d.strain],
+         strain = COALESCE(EXCLUDED.strain, whoop_days.strain), kcal = COALESCE(EXCLUDED.kcal, whoop_days.kcal), updated_at = now()`,
+      [d.day, d.recovery, d.hrv, d.rhr, d.spo2, d.skin_temp, d.sleep_s, d.in_bed_s, d.sleep_perf, d.sleep_eff, d.resp_rate, d.strain, d.kcal],
     );
   }
   await setSetting("whoop_last_sync", String(Date.now()));
   await setSetting("whoop_workouts_v", "2");
+  await setSetting("whoop_days_v", "2");
   return days.length;
 }
 
@@ -373,7 +380,7 @@ export async function syncWhoopIfStale(minutes = 30) {
     if (!(await whoopConnected())) return;
     const last = Number((await getSetting("whoop_last_sync")) ?? 0);
     // Still owed the one-off re-fetch that fills in heart-rate zones: do it now whatever the time.
-    const owed = (await getSetting("whoop_workouts_v")) !== "2";
+    const owed = (await getSetting("whoop_workouts_v")) !== "2" || (await getSetting("whoop_days_v")) !== "2";
     if (!owed && Date.now() - last < minutes * 60_000) return;
     await syncWhoop();
   } catch (e) {
@@ -405,6 +412,7 @@ export async function whoopDays(from: string, to = today()): Promise<WhoopDay[]>
     sleep_eff: r.sleep_eff,
     resp_rate: r.resp_rate,
     strain: r.strain,
+    kcal: r.kcal == null ? null : Number(r.kcal),
   }));
 }
 

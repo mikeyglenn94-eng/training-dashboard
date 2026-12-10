@@ -16,6 +16,7 @@ function fmt(l: Line, v: number) {
   if (l.id === "strength" || l.id === "running") return `${v > 0 ? "+" : ""}${v.toFixed(1)}%`;
   if (l.id === "sleep") return `${Math.floor(v)}h ${String(Math.round((v % 1) * 60)).padStart(2, "0")}m`;
   if (l.id === "recovery") return `${Math.round(v)}%`;
+  if (l.id === "calories") return `${Math.round(v).toLocaleString("en-GB")} kcal`;
   return `${v.toFixed(1)}${l.unit}`;
 }
 

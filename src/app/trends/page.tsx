@@ -20,6 +20,7 @@ const HELP: Record<MetricId, HelpKey> = {
   recovery: "recovery",
   strain: "recovery",
   sleep: "recovery",
+  calories: "recovery",
 };
 
 /** One tab for every trend: pick Goals & review, Running, Strength, Weight, Recovery, Strain or Sleep. */
@@ -37,7 +38,7 @@ export default async function Trends({ searchParams }: PageProps<"/trends">) {
       {metric === "running" && <RunningView />}
       {metric === "strength" && <StrengthView lift={one(sp.lift)} />}
       {metric === "weight" && <WeightView range={one(sp.range)} />}
-      {(metric === "recovery" || metric === "strain" || metric === "sleep") && <WhoopTrend metric={metric} period={one(sp.p)} back={back} />}
+      {(metric === "recovery" || metric === "strain" || metric === "sleep" || metric === "calories") && <WhoopTrend metric={metric} period={one(sp.p)} back={back} />}
     </Shell>
   );
 }

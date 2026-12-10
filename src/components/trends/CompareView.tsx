@@ -53,6 +53,7 @@ export default async function CompareView({ range: r }: { range?: string }) {
     { id: "fat", name: "Body fat", unit: "%", color: "#facc15", span: 2, values: days.map((d) => bodyOn(d)?.fatTrend ?? null) },
     { id: "recovery", name: "Recovery", unit: "%", color: "#34d399", span: 30, values: cut(rolling7(all, (d) => w(d)?.recovery ?? null)) },
     { id: "strain", name: "Strain", unit: "", color: "#818cf8", span: 5, values: cut(rolling7(all, (d) => w(d)?.strain ?? null)) },
+    { id: "calories", name: "Calories", unit: " kcal", color: "#fb923c", span: 600, values: cut(rolling7(all, (d) => w(d)?.kcal ?? null)) },
     { id: "sleep", name: "Sleep", unit: " h", color: "#c084fc", span: 1.5, values: cut(rolling7(all, (d) => (w(d)?.sleep_s != null ? w(d)!.sleep_s! / 3600 : null))) },
   ];
 

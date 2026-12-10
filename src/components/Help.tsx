@@ -221,7 +221,7 @@ export const HELP = {
     ],
   },
   recovery: {
-    title: "Recovery, strain and sleep",
+    title: "Recovery, strain, sleep and calories",
     intro: "Your WHOOP numbers over a week, a month or 6 months.",
     parts: [
       {
@@ -233,6 +233,7 @@ export const HELP = {
           "Tap or slide along the chart to see a day: its recovery, sleep, strain and the strain of each session.",
           "Breakdown: how many days fell in each band.",
           "Recovery: green 67%+ ready to push, yellow go steady, red take it easy. Strain is how hard the whole day was, 0 to 21.",
+          "Calories: everything you burned that day, workouts and resting, as WHOOP counts it. Today is left out of the average as it isn't finished.",
         ],
       },
     ],

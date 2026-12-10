@@ -25,7 +25,10 @@ export default async function WhoopTrend({ metric, period: periodId, back }: { m
   const value = (day: string): number | null => {
     const r = rows.find((x) => x.day === day);
     if (!r) return null;
-    return metric === "recovery" ? r.recovery : metric === "strain" ? r.strain : r.sleep_s != null ? r.sleep_s / 3600 : null;
+    if (metric === "recovery") return r.recovery;
+    if (metric === "strain") return r.strain;
+    if (metric === "calories") return r.kcal;
+    return r.sleep_s != null ? r.sleep_s / 3600 : null;
   };
   const series = (from: string, to: string): DayValue[] => {
     const out: DayValue[] = [];
@@ -48,6 +51,7 @@ export default async function WhoopTrend({ metric, period: periodId, back }: { m
       sleep: r?.sleep_s ?? null,
       sleepPerf: r?.sleep_perf ?? null,
       strain: r?.strain ?? null,
+      kcal: r?.kcal ?? null,
       sessions: acts.filter((a) => a.day === day && a.source !== "plan").map((a) => ({ name: a.name, kind: a.kind, strain: a.strain ?? null })),
     };
   });
@@ -55,7 +59,7 @@ export default async function WhoopTrend({ metric, period: periodId, back }: { m
   const href = (p: string, b: number) => `/trends?m=${metric}${p !== "m" ? `&p=${p}` : ""}${b ? `&back=${b}` : ""}`;
   const sameYear = start.slice(0, 4) === end.slice(0, 4);
   const range = `${label(start, { day: "numeric", month: "short", ...(sameYear ? {} : { year: "2-digit" }) })} – ${label(end, { day: "numeric", month: "short", year: "2-digit" })}`;
-  const word = metric === "strain" ? "strain" : metric === "recovery" ? "recovery" : "sleep";
+  const word = metric === "calories" ? "calories burned" : metric;
 
   return (
     <>

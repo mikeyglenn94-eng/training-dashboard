@@ -252,7 +252,7 @@ export const TOOLS: Tool[] = [
   {
     name: "get_recovery",
     description:
-      "WHOOP per day between two dates (default last 14 days): recovery % (green 67+, yellow 34-66, red 33 or less), sleep hours and sleep performance %, and that day's strain (0-21). A day is the morning he woke up. Strain of single sessions is on get_schedule. Use it to judge readiness before hard sessions.",
+      "WHOOP per day between two dates (default last 14 days): recovery % (green 67+, yellow 34-66, red 33 or less), sleep hours and sleep performance %, that day's strain (0-21) and calories burned that day. A day is the morning he woke up. Strain of single sessions is on get_schedule. Use it to judge readiness before hard sessions.",
     inputSchema: {
       type: "object",
       properties: { from: { type: "string", description: "YYYY-MM-DD" }, to: { type: "string", description: "YYYY-MM-DD, default today" } },
@@ -272,6 +272,7 @@ export const TOOLS: Tool[] = [
           sleep_h: d.sleep_s == null ? null : r1(d.sleep_s / 3600),
           sleep_performance_pct: d.sleep_perf == null ? null : Math.round(d.sleep_perf),
           strain: d.strain == null ? null : r1(d.strain),
+          calories: d.kcal ?? null,
         })),
       };
     },
