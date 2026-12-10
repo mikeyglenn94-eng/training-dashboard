@@ -521,13 +521,26 @@ export default function StrengthForm({
               const dropHint = Number.isFinite(above) && above > 0 ? String(Math.round((above * 0.8) / 2.5) * 2.5) : "kg";
               return (
                 <div key={k} className={`grid grid-cols-[2rem_1fr_1fr_2rem] items-center gap-2 ${s.drop ? "-mt-1" : ""}`}>
-                  {s.drop ? (
-                    <span className={`text-center text-[11px] font-semibold leading-tight ${filled ? "text-amber-400" : "text-amber-400/50"}`} title="Drop set">
-                      ↘<br />drop
-                    </span>
-                  ) : (
-                    <span className={`text-center text-sm font-medium ${filled ? "text-lime-400" : "text-zinc-500"}`}>{n + 1}</span>
-                  )}
+                  {/* Tap the set number to mark it as a drop from the set above (and tap again to undo). */}
+                  <button
+                    type="button"
+                    disabled={k === 0}
+                    onClick={() => setRow(i, k, { drop: !s.drop })}
+                    aria-label={s.drop ? `Drop set: tap to make it set ${setIdx[k - 1] + 2}` : `Set ${n + 1}: tap to mark as a drop set`}
+                    aria-pressed={!!s.drop}
+                    className={`flex h-9 flex-col items-center justify-center rounded-lg leading-none ${k === 0 ? "" : "bg-white/5 active:bg-white/10"} ${
+                      s.drop ? (filled ? "text-amber-400" : "text-amber-400/50") : filled ? "text-lime-400" : "text-zinc-500"
+                    }`}
+                  >
+                    {s.drop ? (
+                      <>
+                        <span className="text-xs">↘</span>
+                        <span className="text-[10px] font-semibold">drop</span>
+                      </>
+                    ) : (
+                      <span className="text-sm font-medium">{n + 1}</span>
+                    )}
+                  </button>
                   <input
                     inputMode="decimal"
                     value={s.weight}
@@ -601,14 +614,6 @@ export default function StrengthForm({
                 className="flex-1 rounded-xl border border-dashed border-white/10 py-2 text-sm text-zinc-400 active:bg-white/5"
               >
                 + Add set
-              </button>
-              <button
-                type="button"
-                onClick={() => update(i, (d) => ({ ...d, sets: [...d.sets, { weight: "", reps: "", drop: true }] }))}
-                className="shrink-0 rounded-xl border border-dashed border-amber-400/30 px-3 py-2 text-sm text-amber-400/90 active:bg-white/5"
-                aria-label="Add a drop set to the last set"
-              >
-                ↘ Drop
               </button>
             </div>
             </>
