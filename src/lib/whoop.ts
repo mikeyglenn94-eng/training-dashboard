@@ -202,6 +202,13 @@ export async function workoutsBetween(from: string, to: string): Promise<WhoopWo
 
 /** WHOOP activities Mikey logs for a lifting session: Weightlifting, Powerlifting, Bodybuilding (and Strength Trainer). */
 const LIFTING = /weight|powerlift|bodybuild|strength/i;
+/** WHOOP activities that are a WOD-style workout (functional fitness, CrossFit, HIIT...). */
+const WOD_SPORT = /functional|crossfit|hiit|high.?intensity|circuit|f45|boot.?camp|hyrox/i;
+
+const pretty = (sport: string) => {
+  const t = sport.replace(/[-_]+/g, " ").trim().toLowerCase();
+  return t ? t[0].toUpperCase() + t.slice(1) : "Workout";
+};
 
 /**
  * Give each activity the strain of its WHOOP workout.
@@ -239,7 +246,26 @@ export function attachStrain(acts: Activity[], workouts: WhoopWorkout[]): Activi
       a.strain = w.strain;
     }
   }
-  return out;
+  // WOD-style workouts logged in WHOOP with no Strava recording show up on their own (and count for a
+  // planned WOD that day, see withWods).
+  for (const w of workouts) {
+    if (used.has(w.id) || !WOD_SPORT.test(w.sport)) continue;
+    out.push({
+      id: `x${w.id}`,
+      source: "whoop",
+      kind: "wod",
+      day: w.day,
+      name: pretty(w.sport),
+      sport: pretty(w.sport),
+      distance_m: 0,
+      moving_s: Math.max(0, w.end - w.start),
+      elevation_m: 0,
+      avg_hr: w.avg_hr,
+      start: w.start,
+      strain: w.strain,
+    });
+  }
+  return out.sort((x, y) => (x.day < y.day ? 1 : x.day > y.day ? -1 : (y.start ?? 0) - (x.start ?? 0)));
 }
 
 /** Pull new WHOOP data. Returns how many days were saved. */

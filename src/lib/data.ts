@@ -9,8 +9,8 @@ export type Exercise = { name: string; sets: SetEntry[]; note?: string };
 
 export type Activity = {
   id: string;
-  /** strava = synced; manual = logged lifts; plan = a WOD from the schedule counted as cardio. */
-  source: "strava" | "manual" | "plan";
+  /** strava = synced; manual = logged lifts; plan = a WOD from the schedule counted as cardio; whoop = a WOD logged in WHOOP. */
+  source: "strava" | "manual" | "plan" | "whoop";
   kind: Kind;
   day: string;
   name: string;
@@ -82,12 +82,21 @@ export const WOD_MINUTES = 15;
 /**
  * WODs put in the schedule count as 15 min of cardio (and as done) once their day arrives,
  * unless a watch workout (Strava WOD/Workout) was recorded that day, which is used instead.
+ * A WOD-style workout logged in WHOOP that day takes the planned WOD's name and counts with its real time.
  */
 export function withWods(acts: Activity[], planned: Planned[], today: string): Activity[] {
-  const extra: Activity[] = planned
-    .filter((p) => p.kind === "wod" && p.day <= today)
-    .filter((p) => !acts.some((a) => a.source === "strava" && a.day === p.day && (a.kind === "wod" || a.kind === "other")))
-    .map((p) => ({
+  const out = acts.map((a) => ({ ...a }));
+  const extra: Activity[] = [];
+  for (const p of planned) {
+    if (p.kind !== "wod" || p.day > today) continue;
+    if (out.some((a) => a.source === "strava" && a.day === p.day && (a.kind === "wod" || a.kind === "other"))) continue;
+    const w = out.find((a) => a.source === "whoop" && a.day === p.day && a.plannedId == null);
+    if (w) {
+      w.plannedId = p.id;
+      w.name = p.title;
+      continue;
+    }
+    extra.push({
       id: `w${p.id}`,
       source: "plan",
       kind: "wod",
@@ -98,8 +107,9 @@ export function withWods(acts: Activity[], planned: Planned[], today: string): A
       moving_s: WOD_MINUTES * 60,
       elevation_m: 0,
       avg_hr: null,
-    }));
-  return [...acts, ...extra].sort((x, y) => (x.day < y.day ? 1 : x.day > y.day ? -1 : 0));
+    });
+  }
+  return [...out, ...extra].sort((x, y) => (x.day < y.day ? 1 : x.day > y.day ? -1 : 0));
 }
 
 export type Status = "full" | "partial" | "none";
