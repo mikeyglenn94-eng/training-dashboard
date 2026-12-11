@@ -31,7 +31,9 @@ export type CheckinFacts = {
   upTo: string;
   finished: boolean;
   planned: number;
+  /** Done includes partly done sessions; `partly` says how many of them. */
   done: number;
+  partly: number;
   missed: Session[];
   /** This week's sessions still to do (today's unfinished ones included). */
   toCome: Session[];
@@ -87,8 +89,9 @@ export async function checkinFacts(kind: CheckinKind, week: string, day = today(
   const toSession = (p: Planned): Session => ({ id: p.id, day: p.day, title: p.title, kind: p.kind });
 
   const due = weekPlan.filter((p) => p.day <= upTo);
-  const missed = due.filter((p) => status(p) !== "full" && (finished || p.day < day)).map(toSession);
-  const toCome = finished ? [] : weekPlan.filter((p) => p.day >= day && status(p) !== "full").map(toSession);
+  // Partly done (e.g. 70% of the sets) counts as done, not missed. Only untouched sessions are missed.
+  const missed = due.filter((p) => status(p) === "none" && (finished || p.day < day)).map(toSession);
+  const toCome = finished ? [] : weekPlan.filter((p) => p.day >= day && (p.day > day ? status(p) !== "full" : status(p) === "none")).map(toSession);
 
   const runs = inWeek.filter((a) => a.source === "strava" && a.kind === "run");
   const longest = runs.reduce<Activity | null>((b, a) => (!b || a.distance_m > b.distance_m ? a : b), null);
@@ -109,7 +112,8 @@ export async function checkinFacts(kind: CheckinKind, week: string, day = today(
     upTo,
     finished,
     planned: weekPlan.length,
-    done: due.filter((p) => status(p) === "full").length,
+    done: due.filter((p) => status(p) !== "none").length,
+    partly: due.filter((p) => status(p) === "partial").length,
     missed,
     toCome,
     runKm: runKmOf(inWeek),
@@ -134,7 +138,7 @@ export function checkinDigest(f: CheckinFacts): string {
   const r1 = (n: number | null | undefined) => (n == null ? "n/a" : n.toFixed(1));
   const lines = [
     `${f.kind === "wrap" ? "Weekly wrap-up" : "Mid-week check"} for the week of ${d(f.week)} (counted up to ${d(f.upTo)}${f.finished ? ", week finished" : ", week still going"}).`,
-    `Planned sessions: ${f.planned}; done so far: ${f.done}.`,
+    `Planned sessions: ${f.planned}; done so far: ${f.done}${f.partly ? ` (${f.partly} of them only partly, but counted as done)` : ""}.`,
     f.missed.length ? `Missed: ${f.missed.map((s) => `${d(s.day)} ${s.kind} "${s.title}"`).join("; ")}.` : "Missed: none.",
     f.toCome.length ? `Still to come this week: ${f.toCome.map((s) => `${d(s.day)} ${s.kind} "${s.title}"`).join("; ")}.` : "",
     `Running: ${f.runKm.toFixed(1)} km in ${f.runs} runs${f.planKm ? ` (plan for the whole week ${f.planKm.toFixed(1)} km)` : ""}; last week ${f.lastWeekKm.toFixed(1)} km.${f.longestRun ? ` Longest: ${f.longestRun.km.toFixed(1)} km "${f.longestRun.name}" on ${d(f.longestRun.day)}.` : ""}`,

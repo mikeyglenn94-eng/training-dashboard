@@ -148,8 +148,8 @@ export async function trainingDigest(): Promise<string> {
           `- ${d} ${a.sport} "${a.name}": ${a.distance_m ? `${(a.distance_m / 1000).toFixed(1)} km, ` : ""}${Math.round(a.moving_s / 60)} min${isRealRun(a) && a.distance_m > 500 ? `, ${pace(a.moving_s, a.distance_m)}` : ""}${a.avg_hr ? `, avg HR ${Math.round(a.avg_hr)}` : ""}${a.strain != null ? `, WHOOP strain ${a.strain.toFixed(1)}` : ""}`,
         );
     }
-    const missed = plan.filter((p, i) => done[i].status !== "full" && p.day < day);
-    if (missed.length) out.push(`Not (fully) done: ${missed.map((p) => `${label(p.day, { weekday: "short" })} ${p.kind} "${p.title}"`).join(", ")}.`);
+    const missed = plan.filter((p, i) => done[i].status === "none" && p.day < day);
+    if (missed.length) out.push(`Missed: ${missed.map((p) => `${label(p.day, { weekday: "short" })} ${p.kind} "${p.title}"`).join(", ")}.`);
   }
 
   const recentLifts = lifts.filter((l) => l.last.day >= from);

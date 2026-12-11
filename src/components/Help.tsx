@@ -39,7 +39,7 @@ export const HELP = {
       {
         h: "Reading it",
         items: [
-          "Green tick: done (80% or more). Orange: partly done, with the %. Red cross: the day passed and it wasn't done.",
+          "Green tick: done (80% or more). Orange: partly done, with the %. Partly done still counts towards your sessions done, not missed. Red cross: the day passed and nothing was done.",
           "Use All / Running / Lifting to show only one kind.",
           "Tap a session to open it: lifting sessions open the logger, runs open your paces.",
         ],

@@ -28,7 +28,7 @@ function totals(acts: Activity[], planned: Planned[], from: string, upTo: string
     cardioTime: cardio.reduce((t, a) => t + a.moving_s, 0),
     lifts: inRange.filter((a) => a.kind === "strength").length,
     activeDays: new Set(inRange.map((a) => a.day)).size,
-    planDone: plan.filter((p) => completion(p, inRange).status === "full").length,
+    planDone: plan.filter((p) => completion(p, inRange).status !== "none").length, // partly done counts
     planTotal: plan.length,
   };
 }
@@ -76,7 +76,8 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const homeHref = range === "week" ? "/" : "/?range=month";
   const remaining = current
     .map((p) => ({ p, c: completion(p, periodActs) }))
-    .filter(({ c }) => c.status !== "full")
+    // Partly done on a past day counts as done, so it drops off; today's can still be finished.
+    .filter(({ p, c }) => c.status === "none" || (c.status === "partial" && p.day >= day))
     .map(({ p, c }) => ({ ...p, pct: c.pct }))
     .map((p) => {
       const back = `back=${encodeURIComponent(homeHref)}`;

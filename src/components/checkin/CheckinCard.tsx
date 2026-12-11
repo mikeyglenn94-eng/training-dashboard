@@ -26,7 +26,7 @@ export default function CheckinCard({ f, note }: { f: CheckinFacts; note: string
         <CheckinNote initial={note} kind={f.kind} week={f.week} />
 
         <div className="grid grid-cols-2 gap-2">
-          <Stat name="Sessions" value={`${f.done} of ${f.planned}`} sub={f.missed.length ? `${f.missed.length} missed` : f.done ? "none missed" : ""} warn={f.missed.length > 0} />
+          <Stat name="Sessions" value={`${f.done} of ${f.planned}`} sub={[f.missed.length ? `${f.missed.length} missed` : f.done ? "none missed" : "", f.partly ? `${f.partly} partly` : ""].filter(Boolean).join(" · ")} warn={f.missed.length > 0} />
           <Stat
             name="Running"
             value={`${f.runKm.toFixed(1)} km`}
