@@ -19,6 +19,8 @@ CREATE TABLE IF NOT EXISTS activities (
 );
 CREATE INDEX IF NOT EXISTS activities_day ON activities(day);
 ALTER TABLE activities ADD COLUMN IF NOT EXISTS laps JSONB;
+-- Calories from the watch (Garmin via Strava's detailed activity); 0 = Strava had none.
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS calories DOUBLE PRECISION;
 CREATE TABLE IF NOT EXISTS strength_sessions (
   id SERIAL PRIMARY KEY,
   day TEXT NOT NULL,

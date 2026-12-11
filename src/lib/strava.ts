@@ -137,3 +137,26 @@ export async function activityLaps(id: string | number): Promise<Lap[]> {
     return [];
   }
 }
+
+/**
+ * Calories the watch (Garmin) recorded for an activity. Only Strava's detailed activity has them, so
+ * they're fetched once when first needed and kept. Null when there are none.
+ */
+export async function activityCalories(id: string | number): Promise<number | null> {
+  const [row] = await sql("SELECT calories FROM activities WHERE id = $1", [id]);
+  if (!row) return null;
+  if (row.calories != null) return Number(row.calories) > 0 ? Number(row.calories) : null;
+  if (!stravaConfigured() || !(await stravaConnected())) return null;
+  try {
+    const token = await accessToken();
+    const res = await fetch(`${API}/activities/${id}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+    if (!res.ok) throw new Error(`Strava activity error ${res.status}`);
+    const a = (await res.json()) as { calories?: number };
+    const kcal = typeof a.calories === "number" && a.calories > 0 ? Math.round(a.calories) : 0;
+    await sql("UPDATE activities SET calories = $1 WHERE id = $2", [kcal, id]);
+    return kcal || null;
+  } catch (e) {
+    console.error(e);
+    return null;
+  }
+}

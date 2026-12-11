@@ -8,7 +8,9 @@ import { scheduleBack } from "@/lib/back";
 import { duration, label, today } from "@/lib/dates";
 import { compareLaps, diffColor, plannedKm, secToPace, targetPaces } from "@/lib/running";
 import { km, sportToKind, type Kind } from "@/lib/sports";
-import { activityLaps, syncIfStale } from "@/lib/strava";
+import { activityCalories, activityLaps, syncIfStale } from "@/lib/strava";
+import { whoopWorkout } from "@/lib/whoop";
+import HrZones from "@/components/HrZones";
 
 export const metadata = { title: "Run" };
 
@@ -36,11 +38,12 @@ export default async function RunPage({ params, searchParams }: PageProps<"/run/
   const planKm = plannedKm(p.title, p.notes);
   const lines = String(p.notes).split("\n").map((l) => l.trim()).filter(Boolean);
 
-  const strains = new Map((await activitiesBetween(p.day, p.day)).map((a) => [a.id, a.strain ?? null]));
+  const dayActs = new Map((await activitiesBetween(p.day, p.day)).map((a) => [a.id, a]));
   const details = await Promise.all(
     runs.map(async (r) => {
-      const laps = await activityLaps(r.id);
-      return { r, laps, ...compareLaps(laps, targets) };
+      const whoopId = dayActs.get(`s${r.id}`)?.whoopId;
+      const [laps, kcal, whoop] = await Promise.all([activityLaps(r.id), activityCalories(r.id), whoopId ? whoopWorkout(whoopId) : null]);
+      return { r, laps, kcal, whoop, ...compareLaps(laps, targets) };
     }),
   );
 
@@ -69,23 +72,25 @@ export default async function RunPage({ params, searchParams }: PageProps<"/run/
           <p className="mt-1 text-sm text-zinc-500">When this run reaches Strava it shows up here with your paces.</p>
         </section>
       ) : (
-        details.map(({ r, laps, groups, lapTargets }) => {
+        details.map(({ r, laps, kcal, whoop, groups, lapTargets }) => {
           const avg = r.distance_m ? r.moving_s / (r.distance_m / 1000) : 0;
           const distDiff = planKm ? r.distance_m / 1000 - planKm : null;
           return (
             <div key={r.id} className="mb-3 space-y-3">
               <section className="card">
                 <h2 className="label mb-2">What you did</h2>
-                <p className="flex items-baseline justify-between gap-2 font-semibold">
-                  <span>{r.name}</span>
-                  {strains.get(`s${r.id}`) != null && <span className="shrink-0 text-sm text-sky-400">Strain {strains.get(`s${r.id}`)!.toFixed(1)}</span>}
-                </p>
+                <p className="font-semibold">{r.name}</p>
                 <div className="mt-2 grid grid-cols-3 gap-2 text-center">
                   <Fig label="Distance" value={`${km(r.distance_m)} km`} sub={distDiff == null ? "" : `${distDiff >= 0 ? "+" : ""}${distDiff.toFixed(1)} vs plan`} />
                   <Fig label="Time" value={duration(r.moving_s)} />
                   <Fig label="Avg pace" value={avg ? `${secToPace(avg)}/km` : "-"} />
+                  <Fig label="Avg HR" value={r.avg_hr ? `${Math.round(r.avg_hr)} bpm` : "-"} />
+                  <Fig label="Calories" value={kcal != null ? String(kcal) : "-"} />
+                  <Fig label="Strain" value={dayActs.get(`s${r.id}`)?.strain != null ? dayActs.get(`s${r.id}`)!.strain!.toFixed(1) : "-"} />
                 </div>
               </section>
+
+              {whoop && <HrZones zones={whoop.zones} />}
 
               {groups.length > 0 && (
                 <section className="card">
