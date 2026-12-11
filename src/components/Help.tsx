@@ -20,6 +20,7 @@ export const HELP = {
           "Each tile shows where you are now, with last week's (or month's) full total underneath to compare.",
           "Running km is measured against your weekly target from Settings, or the km in your planned runs.",
           "Rings at the top (once WHOOP is connected): last night's sleep, this morning's recovery and today's strain so far. Tap one to see its trend.",
+          "Wednesday and Thursday: a mid-week check under the rings. Sunday (and Monday for the week just gone): a weekly wrap-up. Each has a short note from your coach, the week in numbers, what you missed and what's next. Tap × to hide it.",
         ],
       },
       {

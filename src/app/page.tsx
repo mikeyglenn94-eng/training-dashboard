@@ -9,6 +9,8 @@ import { stravaConfigured, stravaConnected, syncIfStale } from "@/lib/strava";
 import { getSetting } from "@/lib/db";
 import { plannedKm } from "@/lib/running";
 import RecoveryCard from "@/components/RecoveryCard";
+import CheckinCard from "@/components/checkin/CheckinCard";
+import { checkinFacts, checkinFor, getCheckinNote } from "@/lib/checkin";
 import { syncWhoopIfStale, whoopConnected, whoopDays } from "@/lib/whoop";
 
 type Range = "week" | "month";
@@ -55,6 +57,12 @@ export default async function Home({ searchParams }: PageProps<"/">) {
     whoopDays(addDays(day, -13)),
   ]);
   const acts = withWods(synced, planned, day);
+  // ?checkin=mid or ?checkin=wrap shows one on any day (this week's, or last week's wrap-up before Sunday).
+  const forced = sp.checkin === "mid" ? { kind: "mid" as const, week: weekStart(day) } : sp.checkin === "wrap" ? checkinFor(day)?.kind === "wrap" ? checkinFor(day) : { kind: "wrap" as const, week: addDays(weekStart(day), -7) } : null;
+  const check = forced ?? checkinFor(day);
+  const [checkFacts, checkNote] = check
+    ? await Promise.all([checkinFacts(check.kind, check.week, day), getCheckinNote(check.kind, check.week, day)])
+    : [null, null];
 
   const now = totals(acts, planned, start, end);
   const before = totals(acts, planned, prevStart, prevEnd);
@@ -123,6 +131,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   return (
     <Shell help="home" title={greeting} subtitle={label(day, { weekday: "long", day: "numeric", month: "long" })}>
       <RecoveryCard days={recovery} connected={whoopOn} />
+      {checkFacts && <CheckinCard f={checkFacts} note={checkNote} />}
 
       {!connected && (
         <Link href="/settings" className="card mb-4 flex items-center justify-between border-orange-500/30 bg-orange-500/10">
