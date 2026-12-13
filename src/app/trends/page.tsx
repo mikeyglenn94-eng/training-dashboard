@@ -7,7 +7,7 @@ import StrengthView from "@/components/trends/StrengthView";
 import WeightView from "@/components/trends/WeightView";
 import WhoopTrend from "@/components/trends/WhoopTrend";
 import type { HelpKey } from "@/components/Help";
-import { METRICS, type MetricId } from "@/lib/trends";
+import { METRICS, isWhoopMetric, type MetricId } from "@/lib/trends";
 
 export const metadata = { title: "Trends" };
 
@@ -18,6 +18,8 @@ const HELP: Record<MetricId, HelpKey> = {
   strength: "strength",
   weight: "weight",
   recovery: "recovery",
+  hrv: "recovery",
+  rhr: "recovery",
   strain: "recovery",
   sleep: "recovery",
   calories: "recovery",
@@ -38,7 +40,7 @@ export default async function Trends({ searchParams }: PageProps<"/trends">) {
       {metric === "running" && <RunningView />}
       {metric === "strength" && <StrengthView lift={one(sp.lift)} />}
       {metric === "weight" && <WeightView range={one(sp.range)} />}
-      {(metric === "recovery" || metric === "strain" || metric === "sleep" || metric === "calories") && <WhoopTrend metric={metric} period={one(sp.p)} back={back} />}
+      {isWhoopMetric(metric) && <WhoopTrend metric={metric} period={one(sp.p)} back={back} />}
     </Shell>
   );
 }

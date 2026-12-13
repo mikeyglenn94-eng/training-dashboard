@@ -12,12 +12,15 @@ export const METRICS = [
   { id: "strength", label: "Strength" },
   { id: "weight", label: "Weight" },
   { id: "recovery", label: "Recovery" },
+  { id: "hrv", label: "HRV" },
+  { id: "rhr", label: "Resting heart rate" },
   { id: "strain", label: "Strain" },
   { id: "sleep", label: "Sleep" },
   { id: "calories", label: "Calories" },
 ] as const;
 export type MetricId = (typeof METRICS)[number]["id"];
-export type WhoopMetric = "recovery" | "strain" | "sleep" | "calories";
+export type WhoopMetric = "recovery" | "hrv" | "rhr" | "strain" | "sleep" | "calories";
+export const isWhoopMetric = (m: string): m is WhoopMetric => ["recovery", "hrv", "rhr", "strain", "sleep", "calories"].includes(m);
 
 export const PERIODS = [
   { id: "w", label: "W", days: 7, word: "week" },
@@ -36,7 +39,7 @@ export type Band = { name: string; test: (v: number) => boolean; color: string }
 
 export const WHOOP_METRICS: Record<
   WhoopMetric,
-  { title: string; max: number; ticks: number[]; fmt: (v: number) => string; delta: (v: number) => string; bands: Band[]; skipToday: boolean; color: string }
+  { title: string; min?: number; max: number; ticks: number[]; fmt: (v: number) => string; delta: (v: number) => string; bands: Band[]; skipToday: boolean; color: string }
 > = {
   recovery: {
     title: "Recovery",
@@ -51,6 +54,27 @@ export const WHOOP_METRICS: Record<
       { name: "Yellow (34–66%)", test: (v) => v >= 34 && v < 67, color: "#fbbf24" },
       { name: "Red (0–33%)", test: (v) => v < 34, color: "#fb7185" },
     ],
+  },
+  hrv: {
+    title: "HRV",
+    max: 150,
+    ticks: [0, 50, 100, 150],
+    fmt: (v) => `${Math.round(v)} ms`,
+    delta: (v) => `${Math.abs(Math.round(v))} ms`,
+    color: "#2dd4bf",
+    skipToday: false,
+    bands: [],
+  },
+  rhr: {
+    title: "Resting heart rate",
+    min: 30,
+    max: 80,
+    ticks: [30, 40, 50, 60, 70, 80],
+    fmt: (v) => `${Math.round(v)} bpm`,
+    delta: (v) => `${Math.abs(Math.round(v))} bpm`,
+    color: "#f472b6",
+    skipToday: false,
+    bands: [],
   },
   strain: {
     title: "Day strain",
@@ -129,4 +153,16 @@ export function buckets(points: DayValue[], period: Period, skip?: string) {
 export function breakdown(points: DayValue[], bands: Band[]) {
   const vals = points.filter((p) => p.v != null).map((p) => p.v!);
   return bands.map((b) => ({ ...b, count: vals.filter(b.test).length }));
+}
+
+/** Clock time from minutes after midnight, e.g. 1410 → "23:30". */
+export const clockOf = (m: number) => {
+  const x = ((Math.round(m) % 1440) + 1440) % 1440;
+  return `${String(Math.floor(x / 60)).padStart(2, "0")}:${String(x % 60).padStart(2, "0")}`;
+};
+
+/** Average of clock times around midnight (bedtimes): 23:30 and 00:30 average to 00:00, not 12:00. */
+export function averageClock(mins: (number | null)[]) {
+  const v = mins.filter((m): m is number => m != null).map((m) => (m < 720 ? m + 1440 : m));
+  return v.length ? (v.reduce((a, b) => a + b, 0) / v.length) % 1440 : null;
 }

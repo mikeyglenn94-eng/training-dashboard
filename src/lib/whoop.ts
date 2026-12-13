@@ -122,7 +122,27 @@ export type WhoopDay = {
   strain: number | null;
   /** Calories burned that whole day (WHOOP cycle energy). */
   kcal: number | null;
+  /** Sleep stages, seconds. Deep = WHOOP's slow wave sleep. */
+  light_s: number | null;
+  deep_s: number | null;
+  rem_s: number | null;
+  awake_s: number | null;
+  disturbances: number | null;
+  /** How much sleep WHOOP said you needed that night. */
+  sleep_need_s: number | null;
+  sleep_consistency: number | null;
+  /** Fell asleep / woke up, local minutes after midnight. */
+  bed_min: number | null;
+  wake_min: number | null;
 };
+
+/** Local minutes after midnight of an ISO time, in WHOOP's timezone offset. */
+export function localMinutes(iso: string, offset = "+00:00"): number {
+  const m = /^([+-])(\d{2}):?(\d{2})$/.exec(offset ?? "");
+  const mins = m ? (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : 0;
+  const d = new Date(Date.parse(iso) + mins * 60_000);
+  return d.getUTCHours() * 60 + d.getUTCMinutes();
+}
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
@@ -132,7 +152,7 @@ export function toDays(sleeps: Rec[], recoveries: Rec[], cycles: Rec[]): WhoopDa
   const row = (day: string) => {
     let d = days.get(day);
     if (!d) {
-      d = { day, recovery: null, hrv: null, rhr: null, spo2: null, skin_temp: null, sleep_s: null, in_bed_s: null, sleep_perf: null, sleep_eff: null, resp_rate: null, strain: null, kcal: null };
+      d = { day, recovery: null, hrv: null, rhr: null, spo2: null, skin_temp: null, sleep_s: null, in_bed_s: null, sleep_perf: null, sleep_eff: null, resp_rate: null, strain: null, kcal: null, light_s: null, deep_s: null, rem_s: null, awake_s: null, disturbances: null, sleep_need_s: null, sleep_consistency: null, bed_min: null, wake_min: null };
       days.set(day, d);
     }
     return d;
@@ -156,6 +176,19 @@ export function toDays(sleeps: Rec[], recoveries: Rec[], cycles: Rec[]): WhoopDa
     d.sleep_perf = num(s.score?.sleep_performance_percentage);
     d.sleep_eff = num(s.score?.sleep_efficiency_percentage);
     d.resp_rate = num(s.score?.respiratory_rate);
+    const secs = (v: unknown) => (num(v) != null ? Math.round(num(v)! / 1000) : null);
+    d.light_s = secs(st.total_light_sleep_time_milli);
+    d.deep_s = secs(st.total_slow_wave_sleep_time_milli);
+    d.rem_s = secs(st.total_rem_sleep_time_milli);
+    d.awake_s = secs(st.total_awake_time_milli);
+    d.disturbances = num(st.disturbance_count);
+    const need = s.score?.sleep_needed;
+    d.sleep_need_s = need
+      ? Math.round(((need.baseline_milli ?? 0) + (need.need_from_sleep_debt_milli ?? 0) + (need.need_from_recent_strain_milli ?? 0) + (need.need_from_recent_nap_milli ?? 0)) / 1000) || null
+      : null;
+    d.sleep_consistency = num(s.score?.sleep_consistency_percentage);
+    d.bed_min = s.start ? localMinutes(s.start, s.timezone_offset) : null;
+    d.wake_min = localMinutes(s.end, s.timezone_offset);
   }
 
   for (const r of recoveries) {
@@ -337,8 +370,8 @@ export async function syncWhoop(): Promise<number> {
   const start = last ? new Date(last - 4 * 86400_000).toISOString() : `${addDays(today(), -180)}T00:00:00.000Z`;
   // Heart-rate zones were added later: fetch 6 months of workouts once more to fill them in.
   const zonesDone = (await getSetting("whoop_workouts_v")) === "2";
-  // Daily calories were added later too: fetch 6 months of cycles once more.
-  const kcalDone = (await getSetting("whoop_days_v")) === "2";
+  // Daily calories (v2) and sleep stages (v3) were added later: fetch 6 months of days once more.
+  const kcalDone = (await getSetting("whoop_days_v")) === "3";
   const [sleeps, recoveries, cycles, workouts] = await Promise.all([
     all("/activity/sleep", kcalDone ? start : `${addDays(today(), -180)}T00:00:00.000Z`),
     all("/recovery", kcalDone ? start : `${addDays(today(), -180)}T00:00:00.000Z`),
@@ -356,21 +389,24 @@ export async function syncWhoop(): Promise<number> {
   const days = toDays(sleeps, recoveries, cycles);
   for (const d of days) {
     await sql(
-      `INSERT INTO whoop_days (day, recovery, hrv, rhr, spo2, skin_temp, sleep_s, in_bed_s, sleep_perf, sleep_eff, resp_rate, strain, kcal, updated_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13, now())
+      `INSERT INTO whoop_days (day, recovery, hrv, rhr, spo2, skin_temp, sleep_s, in_bed_s, sleep_perf, sleep_eff, resp_rate, strain, kcal,
+         light_s, deep_s, rem_s, awake_s, disturbances, sleep_need_s, sleep_consistency, bed_min, wake_min, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22, now())
        ON CONFLICT (day) DO UPDATE SET
          recovery = COALESCE(EXCLUDED.recovery, whoop_days.recovery), hrv = COALESCE(EXCLUDED.hrv, whoop_days.hrv),
          rhr = COALESCE(EXCLUDED.rhr, whoop_days.rhr), spo2 = COALESCE(EXCLUDED.spo2, whoop_days.spo2),
          skin_temp = COALESCE(EXCLUDED.skin_temp, whoop_days.skin_temp), sleep_s = COALESCE(EXCLUDED.sleep_s, whoop_days.sleep_s),
          in_bed_s = COALESCE(EXCLUDED.in_bed_s, whoop_days.in_bed_s), sleep_perf = COALESCE(EXCLUDED.sleep_perf, whoop_days.sleep_perf),
          sleep_eff = COALESCE(EXCLUDED.sleep_eff, whoop_days.sleep_eff), resp_rate = COALESCE(EXCLUDED.resp_rate, whoop_days.resp_rate),
-         strain = COALESCE(EXCLUDED.strain, whoop_days.strain), kcal = COALESCE(EXCLUDED.kcal, whoop_days.kcal), updated_at = now()`,
-      [d.day, d.recovery, d.hrv, d.rhr, d.spo2, d.skin_temp, d.sleep_s, d.in_bed_s, d.sleep_perf, d.sleep_eff, d.resp_rate, d.strain, d.kcal],
+         strain = COALESCE(EXCLUDED.strain, whoop_days.strain), kcal = COALESCE(EXCLUDED.kcal, whoop_days.kcal),
+         light_s = COALESCE(EXCLUDED.light_s, whoop_days.light_s), deep_s = COALESCE(EXCLUDED.deep_s, whoop_days.deep_s), rem_s = COALESCE(EXCLUDED.rem_s, whoop_days.rem_s), awake_s = COALESCE(EXCLUDED.awake_s, whoop_days.awake_s), disturbances = COALESCE(EXCLUDED.disturbances, whoop_days.disturbances), sleep_need_s = COALESCE(EXCLUDED.sleep_need_s, whoop_days.sleep_need_s), sleep_consistency = COALESCE(EXCLUDED.sleep_consistency, whoop_days.sleep_consistency), bed_min = COALESCE(EXCLUDED.bed_min, whoop_days.bed_min), wake_min = COALESCE(EXCLUDED.wake_min, whoop_days.wake_min), updated_at = now()`,
+      [d.day, d.recovery, d.hrv, d.rhr, d.spo2, d.skin_temp, d.sleep_s, d.in_bed_s, d.sleep_perf, d.sleep_eff, d.resp_rate, d.strain, d.kcal,
+        d.light_s, d.deep_s, d.rem_s, d.awake_s, d.disturbances, d.sleep_need_s, d.sleep_consistency, d.bed_min, d.wake_min],
     );
   }
   await setSetting("whoop_last_sync", String(Date.now()));
   await setSetting("whoop_workouts_v", "2");
-  await setSetting("whoop_days_v", "2");
+  await setSetting("whoop_days_v", "3");
   return days.length;
 }
 
@@ -380,7 +416,7 @@ export async function syncWhoopIfStale(minutes = 30) {
     if (!(await whoopConnected())) return;
     const last = Number((await getSetting("whoop_last_sync")) ?? 0);
     // Still owed the one-off re-fetch that fills in heart-rate zones: do it now whatever the time.
-    const owed = (await getSetting("whoop_workouts_v")) !== "2" || (await getSetting("whoop_days_v")) !== "2";
+    const owed = (await getSetting("whoop_workouts_v")) !== "2" || (await getSetting("whoop_days_v")) !== "3";
     if (!owed && Date.now() - last < minutes * 60_000) return;
     await syncWhoop();
   } catch (e) {
@@ -413,6 +449,15 @@ export async function whoopDays(from: string, to = today()): Promise<WhoopDay[]>
     resp_rate: r.resp_rate,
     strain: r.strain,
     kcal: r.kcal == null ? null : Number(r.kcal),
+    light_s: r.light_s == null ? null : Number(r.light_s),
+    deep_s: r.deep_s == null ? null : Number(r.deep_s),
+    rem_s: r.rem_s == null ? null : Number(r.rem_s),
+    awake_s: r.awake_s == null ? null : Number(r.awake_s),
+    disturbances: r.disturbances == null ? null : Number(r.disturbances),
+    sleep_need_s: r.sleep_need_s == null ? null : Number(r.sleep_need_s),
+    sleep_consistency: r.sleep_consistency == null ? null : Number(r.sleep_consistency),
+    bed_min: r.bed_min == null ? null : Number(r.bed_min),
+    wake_min: r.wake_min == null ? null : Number(r.wake_min),
   }));
 }
 

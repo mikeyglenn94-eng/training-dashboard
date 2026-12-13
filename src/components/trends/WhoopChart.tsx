@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { duration, label } from "@/lib/dates";
 import { kindInfo } from "@/lib/sports";
-import { PERIODS, WHOOP_METRICS, buckets, type DayValue, type WhoopMetric } from "@/lib/trends";
+import { PERIODS, WHOOP_METRICS, buckets, clockOf, type DayValue, type WhoopMetric } from "@/lib/trends";
+import SleepStages from "./SleepStages";
 
 export type DayDetail = {
   day: string;
@@ -12,6 +13,11 @@ export type DayDetail = {
   sleepPerf: number | null;
   strain: number | null;
   kcal: number | null;
+  hrv: number | null;
+  rhr: number | null;
+  stages: { deep: number; rem: number; light: number; awake: number } | null;
+  bed: number | null;
+  wake: number | null;
   sessions: { name: string; kind: string; strain: number | null }[];
 };
 
@@ -41,7 +47,8 @@ export default function WhoopChart({
   const n = points.length;
   const slot = (W - LEFT) / n;
   const bw = Math.max(1, slot * (n > 60 ? 0.75 : 0.62));
-  const y = (v: number) => TOP + (1 - Math.min(v, m.max) / m.max) * (H - TOP - BOTTOM);
+  const lo = m.min ?? 0;
+  const y = (v: number) => TOP + (1 - (Math.max(lo, Math.min(v, m.max)) - lo) / (m.max - lo)) * (H - TOP - BOTTOM);
   const xAt = (i: number) => LEFT + slot * i;
   const last = [...points].reverse().find((p) => p.v != null);
   const [sel, setSel] = useState<string | null>(last?.day ?? null);
@@ -133,6 +140,22 @@ export default function WhoopChart({
             <Stat name="Strain" value={d.strain != null ? d.strain.toFixed(1) : "–"} color="#38bdf8" />
             <Stat name="Calories" value={d.kcal != null ? Math.round(d.kcal).toLocaleString("en-GB") : "–"} color="#fb923c" />
           </div>
+          {(metric === "recovery" || metric === "hrv" || metric === "rhr") && (
+            <div className="mt-2 grid grid-cols-4 gap-2 border-t border-white/5 pt-2.5 text-sm">
+              <Stat name="HRV" value={d.hrv != null ? `${Math.round(d.hrv)} ms` : "–"} color="#2dd4bf" />
+              <Stat name="Resting HR" value={d.rhr != null ? `${Math.round(d.rhr)} bpm` : "–"} color="#f472b6" />
+            </div>
+          )}
+          {metric === "sleep" && d.stages && (
+            <div className="mt-2.5 border-t border-white/5 pt-2.5">
+              {d.bed != null && d.wake != null && (
+                <p className="mb-2 text-sm text-zinc-300">
+                  Asleep {clockOf(d.bed)} → awake {clockOf(d.wake)}
+                </p>
+              )}
+              <SleepStages stages={d.stages} />
+            </div>
+          )}
           {d.sessions.length > 0 && (
             <ul className="mt-2.5 space-y-1 border-t border-white/5 pt-2.5">
               {d.sessions.map((s, i) => (

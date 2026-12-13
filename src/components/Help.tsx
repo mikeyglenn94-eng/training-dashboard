@@ -223,7 +223,7 @@ export const HELP = {
     ],
   },
   recovery: {
-    title: "Recovery, strain, sleep and calories",
+    title: "Recovery, HRV, strain, sleep and calories",
     intro: "Your WHOOP numbers over a week, a month or 6 months.",
     parts: [
       {
@@ -236,6 +236,9 @@ export const HELP = {
           "Breakdown: how many days fell in each band.",
           "Recovery: green 67%+ ready to push, yellow go steady, red take it easy. Strain is how hard the whole day was, 0 to 21.",
           "Calories: everything you burned that day, workouts and resting, as WHOOP counts it. Today is left out of the average as it isn't finished.",
+          "Recovery shows what's behind it: HRV, resting heart rate, blood oxygen, skin temperature and breathing rate. Tap HRV or resting heart rate for their own trend.",
+          "Sleep shows the average night: deep, REM, light and awake time, when you usually fall asleep and wake, how much sleep you needed and got, and how often you woke up.",
+          "Green arrows are changes in the good direction, amber the other way.",
         ],
       },
     ],
