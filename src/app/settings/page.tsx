@@ -172,24 +172,39 @@ export default async function Settings({ searchParams }: PageProps<"/settings">)
 
 
       <section id="claude" className="card mt-4 scroll-mt-4 space-y-3">
-        <h2 className="label">Your Claude app (optional)</h2>
+        <h2 className="label">Your AI assistant: Claude or ChatGPT (optional)</h2>
         <p className="text-sm text-zinc-400">
-          Lets the Claude app on your phone read and change your plan and log your lifts by chat, e.g. &quot;add my coach&apos;s plan for next week&quot;.
+          Lets the Claude or ChatGPT app read and change your plan and log your lifts by chat, e.g. &quot;add my coach&apos;s plan for next week&quot;.
         </p>
-        {owner && !mcpKey ? (
-          <p className="text-sm text-zinc-300">Yours is already set up.</p>
-        ) : mcpKey ? (
+        {owner && !mcpKey && <p className="text-sm text-zinc-300">Your Claude is already set up. To use ChatGPT too, make a link.</p>}
+        {mcpKey ? (
           <>
-            {claude === "new" && <p className="text-sm text-lime-400">Done. Now add it to Claude:</p>}
+            {claude === "new" && <p className="text-sm text-lime-400">Done. Now add it to your assistant:</p>}
+            <CopyField label="Your private link (don't share it: it opens your training data)" value={`${origin}/api/mcp/${mcpKey}`} />
+            <p className="pt-1 text-sm font-semibold text-zinc-200">Claude</p>
             <ol className="list-decimal space-y-2 pl-5 text-[15px] text-zinc-300">
               <li>In the Claude app or claude.ai, open Settings, then Connectors, then Add custom connector.</li>
               <li>
-                Name it <span className="text-zinc-100">Training app</span> and paste the link below as the URL. If it asks how to sign in, pick{" "}
+                Name it <span className="text-zinc-100">Training app</span> and paste your link as the URL. If it asks how to sign in, pick{" "}
                 <span className="text-zinc-100">No sign in</span>.
               </li>
               <li>Start a new chat and ask &quot;what&apos;s on my schedule this week?&quot;</li>
             </ol>
-            <CopyField label="Your private link (don't share it: it opens your training data)" value={`${origin}/api/mcp/${mcpKey}`} />
+            <p className="pt-1 text-sm font-semibold text-zinc-200">ChatGPT (paid plans, easiest on chatgpt.com on a computer)</p>
+            <ol className="list-decimal space-y-2 pl-5 text-[15px] text-zinc-300">
+              <li>
+                Open Settings, then Apps (or Connectors). If you see <span className="text-zinc-100">Advanced</span>, switch on{" "}
+                <span className="text-zinc-100">Developer mode</span>.
+              </li>
+              <li>
+                Tap Create (or Add custom MCP server). Name it <span className="text-zinc-100">Training app</span>, paste your link as the server URL, choose{" "}
+                <span className="text-zinc-100">No authentication</span>, tick that you trust it, and tap Create.
+              </li>
+              <li>In a new chat, tap +, pick Training app (under Developer mode if shown), and ask &quot;what&apos;s on my schedule this week?&quot;</li>
+            </ol>
+            <p className="text-xs text-zinc-500">
+              ChatGPT moves these buttons around now and then. On some plans it can only read your training, not change it.
+            </p>
             <form action={removeConnectorKey}>
               <button className="w-full py-2 text-sm text-zinc-500">Turn this link off</button>
             </form>
