@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/AppLink";
 import TrendChart from "@/components/weight/TrendChart";
 import PerformanceChart, { PerfKey } from "@/components/weight/PerformanceChart";
 import { performance } from "@/lib/performance";

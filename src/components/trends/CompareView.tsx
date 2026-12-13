@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/AppLink";
 import CompareChart, { type Line } from "./CompareChart";
 import { activitiesBetween } from "@/lib/data";
 import { addDays, today } from "@/lib/dates";

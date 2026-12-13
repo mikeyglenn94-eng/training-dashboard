@@ -1,5 +1,5 @@
 import { syncUpTo } from "@/lib/background";
-import Link from "next/link";
+import Link from "@/components/AppLink";
 import { notFound, redirect } from "next/navigation";
 import Shell from "@/components/Shell";
 import PlanEditButton from "@/components/PlanEditButton";

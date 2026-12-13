@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/AppLink";
 import type { Activity } from "@/lib/data";
 import { tonnage } from "@/lib/data";
 import { duration, label } from "@/lib/dates";

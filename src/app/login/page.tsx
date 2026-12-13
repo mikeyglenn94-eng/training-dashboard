@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/AppLink";
 import { login } from "../actions";
 
 export const metadata = { title: "Sign in" };

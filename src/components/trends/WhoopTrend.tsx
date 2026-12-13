@@ -1,5 +1,5 @@
 import { syncUpTo } from "@/lib/background";
-import Link from "next/link";
+import Link from "@/components/AppLink";
 import WhoopChart, { type DayDetail } from "./WhoopChart";
 import { activitiesBetween } from "@/lib/data";
 import { addDays, label, today } from "@/lib/dates";

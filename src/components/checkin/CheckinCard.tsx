@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/AppLink";
 import CheckinNote from "./CheckinNote";
 import Dismissable from "./Dismissable";
 import { addDays, label, today } from "@/lib/dates";
