@@ -11,6 +11,8 @@ import { KINDS } from "@/lib/sports";
 import { cleanExercises } from "@/lib/clean";
 import { bodySeries, bodySummary, r1 } from "@/lib/body";
 import { whoopDays, whoopSummary } from "@/lib/whoop";
+import { boardActuals, currentBoard, endDay, weekOf } from "@/lib/board";
+import { cellLabel } from "@/lib/board-core";
 
 const KIND_IDS = KINDS.map((k) => k.id);
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -234,6 +236,33 @@ export const TOOLS: Tool[] = [
         [`%${name.replace(/[%_]/g, "")}%`, limit],
       );
       return { history: rows.map((r) => ({ day: r.day, exercise: r.name, sets: typeof r.sets === "string" ? JSON.parse(r.sets) : r.sets, note: r.note || undefined })) };
+    },
+  },
+  {
+    name: "get_block",
+    description:
+      "The current strength block (the Block tab): each main lift's rep scheme and target kg for every week, which week is this one, and the heaviest logged sets per week. Use it to write next week's strength sessions with the right progressions.",
+    inputSchema: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true },
+    async run() {
+      const b = await currentBoard();
+      const actual = await boardActuals(b);
+      return {
+        name: b.name,
+        start: b.startDay,
+        end: endDay(b),
+        weeks: b.weeks,
+        this_week: weekOf(b, today()),
+        lifts: b.lifts.map((l) => ({
+          lift: l.name,
+          weeks: l.cells.map((c, i) => ({
+            week: i + 1,
+            monday: addDays(b.startDay, i * 7),
+            plan: cellLabel(c) || undefined,
+            logged: actual[l.id]?.[i]?.list?.map((x) => `${x.weight}x${x.reps}`).join(", ") || undefined,
+          })),
+        })),
+      };
     },
   },
   {
