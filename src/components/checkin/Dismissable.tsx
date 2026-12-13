@@ -4,7 +4,7 @@ import { useSyncExternalStore, useState } from "react";
 
 /** Hides its card once × is tapped, remembered on this phone for that check-in. */
 export default function Dismissable({ id, children }: { id: string; children: React.ReactNode }) {
-  const key = `checkin-hidden:${id}`;
+  const key = `checkin-hidden:v2:${id}`;
   const stored = useSyncExternalStore(
     () => () => {},
     () => localStorage.getItem(key) === "1",
