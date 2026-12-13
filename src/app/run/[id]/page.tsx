@@ -1,3 +1,4 @@
+import { syncUpTo } from "@/lib/background";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import Shell from "@/components/Shell";
@@ -31,7 +32,7 @@ export default async function RunPage({ params, searchParams }: PageProps<"/run/
     if (w?.whoopId) redirect(`/workout/${encodeURIComponent(w.whoopId)}?back=${encodeURIComponent(back)}`);
   }
 
-  await syncIfStale();
+  await syncUpTo(syncIfStale());
   const rows = await sql("SELECT * FROM activities WHERE day = $1 ORDER BY start_epoch", [p.day]);
   const runs = rows.filter((r) => sportToKind(r.sport) === p.kind);
   const targets = targetPaces(`${p.title}\n${p.notes}`);

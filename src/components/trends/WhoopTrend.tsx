@@ -1,3 +1,4 @@
+import { syncUpTo } from "@/lib/background";
 import Link from "next/link";
 import WhoopChart, { type DayDetail } from "./WhoopChart";
 import { activitiesBetween } from "@/lib/data";
@@ -11,7 +12,7 @@ import SleepStages from "./SleepStages";
 export default async function WhoopTrend({ metric, period: periodId, back }: { metric: WhoopMetric; period?: string; back: number }) {
   const m = WHOOP_METRICS[metric];
   const period = PERIODS.find((p) => p.id === periodId) ?? PERIODS[1];
-  await syncWhoopIfStale();
+  await syncUpTo(syncWhoopIfStale());
   const now = today();
   const { start, end } = periodDates(period, back, now);
   const prev = periodDates(period, back + 1, now);

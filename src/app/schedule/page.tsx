@@ -1,3 +1,4 @@
+import { syncUpTo } from "@/lib/background";
 import Shell from "@/components/Shell";
 import Calendar, { type CalActivity, type CalPlanned, type View } from "@/components/Calendar";
 import { activitiesBetween, completion, plannedBetween, withWods } from "@/lib/data";
@@ -13,7 +14,7 @@ export default async function Schedule({ searchParams }: PageProps<"/schedule">)
   const view: View = sp.view === "day" || sp.view === "month" ? sp.view : "week";
   const now = today();
   const date = isDay(sp.date) ? sp.date : now;
-  await syncIfStale();
+  await syncUpTo(syncIfStale());
 
   let days: string[];
   let title: string;

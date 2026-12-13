@@ -1,3 +1,4 @@
+import { syncUpTo } from "@/lib/background";
 import Link from "next/link";
 import Shell from "@/components/Shell";
 import ActivityRow from "@/components/ActivityRow";
@@ -34,7 +35,7 @@ function totals(acts: Activity[], planned: Planned[], from: string, upTo: string
 }
 
 export default async function Home({ searchParams }: PageProps<"/">) {
-  await Promise.all([syncIfStale(), syncWhoopIfStale()]);
+  await syncUpTo(Promise.all([syncIfStale(), syncWhoopIfStale()]));
   const sp = await searchParams;
   const range: Range = sp.range === "month" ? "month" : "week";
   const day = today();

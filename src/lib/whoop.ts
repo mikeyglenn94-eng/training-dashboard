@@ -67,9 +67,19 @@ async function accessToken(force = false): Promise<string> {
   refreshing ??= (async () => {
     const refresh = await getSetting("whoop_refresh_token");
     if (!refresh) throw new Error("WHOOP is not connected");
-    const t = await tokenRequest({ grant_type: "refresh_token", refresh_token: refresh, scope: "offline" });
-    await saveTokens(t);
-    return t.access_token;
+    try {
+      const t = await tokenRequest({ grant_type: "refresh_token", refresh_token: refresh, scope: "offline" });
+      await saveTokens(t);
+      return t.access_token;
+    } catch (e) {
+      // Another server (e.g. a second phone opening the app at the same moment) refreshed first and
+      // replaced the refresh token: use the token it saved.
+      if ((await getSetting("whoop_refresh_token")) !== refresh) {
+        const saved = await getSetting("whoop_access_token");
+        if (saved) return saved;
+      }
+      throw e;
+    }
   })().finally(() => (refreshing = null));
   return refreshing;
 }
@@ -410,6 +420,17 @@ export async function syncWhoop(): Promise<number> {
   return days.length;
 }
 
+/** Take a named lock for up to `seconds` (a crashed holder's lock runs out). False if someone has it. */
+async function claimLock(key: string, seconds: number): Promise<boolean> {
+  const now = Date.now();
+  const rows = await sql(
+    `INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
+     WHERE settings.value::bigint < $3 RETURNING key`,
+    [key, String(now), String(now - seconds * 1000)],
+  );
+  return rows.length > 0;
+}
+
 /** Sync if connected and the last sync was more than `minutes` ago. Never throws. */
 export async function syncWhoopIfStale(minutes = 30) {
   try {
@@ -418,7 +439,14 @@ export async function syncWhoopIfStale(minutes = 30) {
     // Still owed the one-off re-fetch that fills in heart-rate zones: do it now whatever the time.
     const owed = (await getSetting("whoop_workouts_v")) !== "2" || (await getSetting("whoop_days_v")) !== "3";
     if (!owed && Date.now() - last < minutes * 60_000) return;
-    await syncWhoop();
+    // One sync at a time across every server: two phones opening the app together would otherwise
+    // both fetch and both refresh the WHOOP token.
+    if (!(await claimLock("whoop_sync_lock", 240))) return;
+    try {
+      await syncWhoop();
+    } finally {
+      await sql("DELETE FROM settings WHERE key = 'whoop_sync_lock'");
+    }
   } catch (e) {
     console.error("[whoop sync]", e);
   }

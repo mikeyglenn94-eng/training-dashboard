@@ -162,6 +162,15 @@ export default function Calendar(props: {
     } catch {}
   }, []);
 
+  // Week view: open at today's card instead of Monday's.
+  const startDay = days[0];
+  useEffect(() => {
+    if (view !== "week" || !days.includes(today) || today === startDay) return;
+    document.querySelector(`[data-day="${today}"]`)?.scrollIntoView({ block: "start" });
+    // Only when the week shown changes, not on every refresh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, startDay, today]);
+
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(""), 2500);
@@ -325,7 +334,7 @@ export default function Calendar(props: {
             const extra = acts.filter((a) => a.day === d);
             const allOn = items.length > 0 && items.every((p) => selected.has(p.id));
             return (
-              <section key={d} data-day={d} className={`card py-3 transition ${over === d && drag ? "border-lime-400 bg-lime-400/10" : d === today ? "border-lime-400/40" : ""}`}>
+              <section key={d} data-day={d} className={`card scroll-mt-3 py-3 transition ${over === d && drag ? "border-lime-400 bg-lime-400/10" : d === today ? "border-lime-400/40" : ""}`}>
                 <div className="flex items-center justify-between gap-2">
                   {view === "week" ? (
                     <Link href={href("day", d)} className={`text-sm font-semibold ${d === today ? "text-lime-400" : "text-zinc-300"}`}>

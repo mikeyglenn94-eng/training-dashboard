@@ -1,3 +1,4 @@
+import { syncUpTo } from "@/lib/background";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import Shell from "@/components/Shell";
@@ -14,7 +15,7 @@ export const metadata = { title: "Workout" };
 export default async function WorkoutPage({ params, searchParams }: PageProps<"/workout/[id]">) {
   const { id } = await params;
   const sp = await searchParams;
-  await syncWhoopIfStale();
+  await syncUpTo(syncWhoopIfStale());
   const w = await whoopWorkout(decodeURIComponent(id));
   if (!w) notFound();
 
