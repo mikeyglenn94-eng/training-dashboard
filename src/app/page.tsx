@@ -6,7 +6,8 @@ import SheetTile from "@/components/SheetTile";
 import { activitiesBetween, completion, plannedBetween, withWods, type Activity, type Planned } from "@/lib/data";
 import { TZ, addDays, addMonths, diffDays, duration, label, monthStart, today, weekStart } from "@/lib/dates";
 import { kindInfo, km } from "@/lib/sports";
-import { stravaConfigured, stravaConnected, syncIfStale } from "@/lib/strava";
+import { stravaConnected, syncIfStale } from "@/lib/strava";
+import Dismissable from "@/components/checkin/Dismissable";
 import { getSetting } from "@/lib/db";
 import { plannedKm } from "@/lib/running";
 import RecoveryCard from "@/components/RecoveryCard";
@@ -35,7 +36,7 @@ function totals(acts: Activity[], planned: Planned[], from: string, upTo: string
 }
 
 export default async function Home({ searchParams }: PageProps<"/">) {
-  await syncUpTo(Promise.all([syncIfStale(), syncWhoopIfStale()]));
+  await syncUpTo(() => Promise.all([syncIfStale(), syncWhoopIfStale()]));
   const sp = await searchParams;
   const range: Range = sp.range === "month" ? "month" : "week";
   const day = today();
@@ -132,19 +133,22 @@ export default async function Home({ searchParams }: PageProps<"/">) {
 
   return (
     <Shell help="home" title={greeting} subtitle={label(day, { weekday: "long", day: "numeric", month: "long" })}>
-      <RecoveryCard days={recovery} connected={whoopOn} />
-      {checkFacts && <CheckinCard f={checkFacts} note={checkNote} />}
+      {/* Without WHOOP the rings would always be empty, so they only show once it's connected. */}
+      {whoopOn && <RecoveryCard days={recovery} connected />}
+      {/* Nothing planned or done that week (e.g. a brand-new account): no check-in. */}
+      {checkFacts && (checkFacts.planned > 0 || checkFacts.runs > 0 || checkFacts.lifts > 0 || checkFacts.other > 0) && <CheckinCard f={checkFacts} note={checkNote} />}
 
-      {!connected && (
-        <Link href="/settings" className="card mb-4 flex items-center justify-between border-orange-500/30 bg-orange-500/10">
-          <span>
-            <span className="block font-semibold text-orange-300">Connect Strava</span>
+      {(!connected || !whoopOn) && (
+        <Dismissable id={`connect-apps:${connected ? 1 : 0}${whoopOn ? 1 : 0}`} label="Hide this">
+          <Link href="/settings#apps" className="card mb-4 block border-lime-400/20 pr-10">
+            <span className="block font-semibold text-lime-300">{!connected && !whoopOn ? "Connect Strava or WHOOP (optional)" : !connected ? "Connect Strava (optional)" : "Connect WHOOP (optional)"}</span>
             <span className="text-sm text-zinc-300">
-              {stravaConfigured() ? "Pull in your runs and rides automatically." : "Strava is not set up yet."}
+              {!connected ? "Strava pulls in your runs and rides automatically. " : ""}
+              {!whoopOn ? "WHOOP adds sleep, recovery and strain. " : ""}
+              Everything else works without them. Steps in Settings →
             </span>
-          </span>
-          <span className="text-orange-300">→</span>
-        </Link>
+          </Link>
+        </Dismissable>
       )}
 
       <div className="mb-4 grid grid-cols-2 rounded-xl bg-zinc-900 p-1 text-sm font-medium">

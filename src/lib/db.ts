@@ -1,4 +1,5 @@
 import postgres from "postgres";
+import { uid } from "./user";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Row = Record<string, any>;
@@ -113,6 +114,43 @@ CREATE TABLE IF NOT EXISTS coach_chats (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS users (
+  id SERIAL PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL DEFAULT '',
+  pw TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS user_id INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE settings ALTER COLUMN user_id DROP DEFAULT;
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS user_id INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE activities ALTER COLUMN user_id DROP DEFAULT;
+ALTER TABLE strength_sessions ADD COLUMN IF NOT EXISTS user_id INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE strength_sessions ALTER COLUMN user_id DROP DEFAULT;
+ALTER TABLE planned ADD COLUMN IF NOT EXISTS user_id INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE planned ALTER COLUMN user_id DROP DEFAULT;
+ALTER TABLE boards ADD COLUMN IF NOT EXISTS user_id INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE boards ALTER COLUMN user_id DROP DEFAULT;
+ALTER TABLE body ADD COLUMN IF NOT EXISTS user_id INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE body ALTER COLUMN user_id DROP DEFAULT;
+ALTER TABLE whoop_days ADD COLUMN IF NOT EXISTS user_id INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE whoop_days ALTER COLUMN user_id DROP DEFAULT;
+ALTER TABLE whoop_workouts ADD COLUMN IF NOT EXISTS user_id INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE whoop_workouts ALTER COLUMN user_id DROP DEFAULT;
+ALTER TABLE coach_chats ADD COLUMN IF NOT EXISTS user_id INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE coach_chats ALTER COLUMN user_id DROP DEFAULT;
+ALTER TABLE blocks ADD COLUMN IF NOT EXISTS user_id INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE blocks ALTER COLUMN user_id DROP DEFAULT;
+ALTER TABLE settings DROP CONSTRAINT IF EXISTS settings_pkey;
+CREATE UNIQUE INDEX IF NOT EXISTS settings_user_key ON settings(user_id, key);
+ALTER TABLE whoop_days DROP CONSTRAINT IF EXISTS whoop_days_pkey;
+CREATE UNIQUE INDEX IF NOT EXISTS whoop_days_user_day ON whoop_days(user_id, day);
+CREATE INDEX IF NOT EXISTS activities_user_day ON activities(user_id, day);
+CREATE INDEX IF NOT EXISTS strength_user_day ON strength_sessions(user_id, day);
+CREATE INDEX IF NOT EXISTS planned_user_day ON planned(user_id, day);
+CREATE INDEX IF NOT EXISTS whoop_workouts_user_day ON whoop_workouts(user_id, day);
+CREATE INDEX IF NOT EXISTS body_user_day ON body(user_id, day);
 `;
 
 const g = globalThis as unknown as { __q?: Promise<Query> };
@@ -131,7 +169,19 @@ async function connect(): Promise<Query> {
     await db.exec(SCHEMA);
     q = async (t, p = []) => (await db.query(t, p)).rows as Row[];
   }
+  await bootstrapOwner(q);
   return q;
+}
+
+/** Before accounts existed there was one password (APP_PASSWORD): it becomes the owner's (Mikey's) login. */
+async function bootstrapOwner(q: Query) {
+  const [{ n }] = await q("SELECT COUNT(*)::int AS n FROM users");
+  if (n > 0) return;
+  const { hashPassword } = await import("./password");
+  const email = (process.env.OWNER_EMAIL || "mikeyglenn94@gmail.com").toLowerCase();
+  const pw = await hashPassword(process.env.APP_PASSWORD || crypto.randomUUID());
+  await q("INSERT INTO users (id, email, name, pw) VALUES (1, $1, 'Mikey', $2) ON CONFLICT DO NOTHING", [email, pw]);
+  await q("SELECT setval(pg_get_serial_sequence('users', 'id'), (SELECT MAX(id) FROM users))");
 }
 
 export async function sql(text: string, params: unknown[] = []): Promise<Row[]> {
@@ -140,14 +190,27 @@ export async function sql(text: string, params: unknown[] = []): Promise<Row[]> 
   return q(text, params);
 }
 
+/** The current user's setting. */
 export async function getSetting(key: string): Promise<string | null> {
-  const rows = await sql("SELECT value FROM settings WHERE key = $1", [key]);
-  return rows[0]?.value ?? null;
+  return getSettingOf(await uid(), key);
 }
 
 export async function setSetting(key: string, value: string) {
+  return setSettingOf(await uid(), key, value);
+}
+
+export async function deleteSetting(...keys: string[]) {
+  if (keys.length) await sql("DELETE FROM settings WHERE user_id = $1 AND key = ANY($2)", [await uid(), keys]);
+}
+
+export async function getSettingOf(userId: number, key: string): Promise<string | null> {
+  const rows = await sql("SELECT value FROM settings WHERE user_id = $1 AND key = $2", [userId, key]);
+  return rows[0]?.value ?? null;
+}
+
+export async function setSettingOf(userId: number, key: string, value: string) {
   await sql(
-    "INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
-    [key, value],
+    "INSERT INTO settings (user_id, key, value) VALUES ($1, $2, $3) ON CONFLICT (user_id, key) DO UPDATE SET value = EXCLUDED.value",
+    [userId, key, value],
   );
 }

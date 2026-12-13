@@ -30,7 +30,7 @@ export default async function WeightView({ range: r }: { range?: string }) {
   if (!all.length)
     return (
       <div className="card py-10 text-center text-zinc-400">
-          {athleteDataReady() ? "No weigh-ins found yet. Step on your Garmin scale and they'll show up here." : "Garmin (AthleteData) isn't connected yet."}
+          {(await athleteDataReady()) ? "No weigh-ins found yet. Step on your Garmin scale and they'll show up here." : "Weight comes from a Garmin scale, which isn't set up for your account."}
       </div>
     );
 

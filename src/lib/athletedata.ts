@@ -4,10 +4,12 @@
  * Key: ATHLETEDATA_KEY (Vercel env, sensitive). This is separate from Garmin in the Coach chat
  * (ATHLETEDATA_MCP_URL + ATHLETEDATA_TOKEN), which stays off unless those are set.
  */
+import { isOwner } from "./user";
 const URL = "https://mcp.athletedata.health/mcp";
 
-export function athleteDataReady() {
-  return !!process.env.ATHLETEDATA_KEY;
+/** The Garmin scale (through AthleteData) is the owner's own key, so only the owner has weight data. */
+export async function athleteDataReady() {
+  return !!process.env.ATHLETEDATA_KEY && (await isOwner());
 }
 
 export async function callAthleteData<T = unknown>(name: string, args: Record<string, unknown>): Promise<T> {

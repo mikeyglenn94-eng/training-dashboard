@@ -2,17 +2,26 @@ import { NextResponse, type NextRequest } from "next/server";
 import { exchangeCode, syncStrava } from "@/lib/strava";
 
 export async function GET(req: NextRequest) {
-  const code = req.nextUrl.searchParams.get("code");
-  const scope = req.nextUrl.searchParams.get("scope") ?? "";
-  if (!code || !scope.includes("activity:read")) {
-    return NextResponse.redirect(new URL("/settings?strava=denied", req.url));
-  }
+  const p = req.nextUrl.searchParams;
+  const code = p.get("code");
+  const scope = p.get("scope") ?? "";
+  const back = (path: string) => {
+    const res = NextResponse.redirect(new URL(path, req.url));
+    res.cookies.delete({ name: "strava_state", path: "/api/strava" });
+    return res;
+  };
+  if (!code || !scope.includes("activity:read")) return back("/settings?strava=denied#strava");
+  if (p.get("state") !== req.cookies.get("strava_state")?.value) return back("/settings?strava=error#strava");
   try {
     await exchangeCode(code);
-    await syncStrava();
   } catch (e) {
     console.error(e);
-    return NextResponse.redirect(new URL("/settings?strava=error", req.url));
+    return back("/settings?strava=error#strava");
   }
-  return NextResponse.redirect(new URL("/?strava=connected", req.url));
+  try {
+    await syncStrava();
+  } catch (e) {
+    console.error("[strava sync]", e);
+  }
+  return back("/?strava=connected");
 }

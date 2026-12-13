@@ -18,6 +18,7 @@ import { e1rm } from "./progress";
 import { counts, type BoardLift } from "./board-core";
 import { currentBoard } from "./board";
 import type { Exercise } from "./data";
+import { uid } from "./user";
 
 export const GRACE_DAYS = 14;
 const MIN_SESSIONS = 3;
@@ -104,7 +105,7 @@ export async function performance(from: string, to = today()) {
   const board = await currentBoard();
   // Look back far enough that the first day of the range already has a value to start from.
   const since = addDays(from, -180);
-  const sessions = await sql("SELECT day, exercises FROM strength_sessions WHERE day >= $1 AND day <= $2 ORDER BY day", [since, to]);
+  const sessions = await sql("SELECT day, exercises FROM strength_sessions WHERE day >= $1 AND day <= $2 AND user_id = $3 ORDER BY day", [since, to, await uid()]);
   const lifts: Track[] = board.lifts.map((l: BoardLift) => {
     const efforts: Effort[] = [];
     for (const s of sessions) {
@@ -122,8 +123,8 @@ export async function performance(from: string, to = today()) {
   });
   // Scored: runs with heart rate, at least 2 km and 10 minutes (shorter ones are too noisy), not easy.
   const [runRows, planRows] = await Promise.all([
-    sql("SELECT day, sport, name, distance_m, moving_s, avg_hr FROM activities WHERE day >= $1 AND day <= $2 ORDER BY start_epoch", [since, to]),
-    sql("SELECT day, title, notes FROM planned WHERE kind = 'run' AND day >= $1 AND day <= $2", [since, to]),
+    sql("SELECT day, sport, name, distance_m, moving_s, avg_hr FROM activities WHERE day >= $1 AND day <= $2 AND user_id = $3 ORDER BY start_epoch", [since, to, await uid()]),
+    sql("SELECT day, title, notes FROM planned WHERE kind = 'run' AND day >= $1 AND day <= $2 AND user_id = $3", [since, to, await uid()]),
   ]);
   const EASY = /\b(easy|recovery)\b/i;
   const easyDays = new Set(planRows.filter((p) => EASY.test(`${p.title} ${p.notes}`)).map((p) => String(p.day)));

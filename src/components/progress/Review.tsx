@@ -26,7 +26,7 @@ export default function Review({
     setText("");
     try {
       const res = await fetch("/api/insights", { method: "POST" });
-      if (!res.ok || !res.body) throw new Error();
+      if (!res.ok || !res.body) throw new Error((await res.json().catch(() => null))?.error ?? "");
       const reader = res.body.getReader();
       const dec = new TextDecoder();
       let all = "";
@@ -38,8 +38,8 @@ export default function Review({
       }
       if (all.includes("[[error]]")) throw new Error();
       setWhen(new Date().toISOString());
-    } catch {
-      setError("Couldn't write the review just now. Try again in a minute.");
+    } catch (e) {
+      setError((e instanceof Error && e.message) || "Couldn't write the review just now. Try again in a minute.");
       setText(initial ?? "");
     } finally {
       setBusy(false);

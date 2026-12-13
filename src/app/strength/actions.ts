@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { addDays, isDay, today, weekStart } from "@/lib/dates";
 import { emptyLift, getBoard, saveBoard, newId, currentBoard } from "@/lib/board";
 import { sql } from "@/lib/db";
+import { uid } from "@/lib/user";
 
 const str = (v: unknown, max = 60) => String(v ?? "").trim().slice(0, max);
 const done = () => revalidatePath("/", "layout");
@@ -71,15 +72,16 @@ export async function newBoard(): Promise<number> {
   const cur = await currentBoard();
   const after = addDays(cur.startDay, cur.weeks * 7);
   const start = after > today() ? after : weekStart(today());
-  const [r] = await sql("INSERT INTO boards (name, start_day, weeks, lifts) VALUES ($1,$2,$3,$4) RETURNING id", [
+  const [r] = await sql("INSERT INTO boards (name, start_day, weeks, lifts, user_id) VALUES ($1,$2,$3,$4,$5) RETURNING id", [
     "Strength block", start, cur.weeks,
     cur.lifts.map((l) => ({ id: newId(), name: l.name, match: l.match, cells: Array.from({ length: cur.weeks }, () => ({ scheme: "", target: "" })) })),
+    await uid(),
   ]);
   done();
   return r.id as number;
 }
 
 export async function deleteBoard(boardId: number) {
-  await sql("DELETE FROM boards WHERE id = $1", [Number(boardId)]);
+  await sql("DELETE FROM boards WHERE id = $1 AND user_id = $2", [Number(boardId), await uid()]);
   done();
 }

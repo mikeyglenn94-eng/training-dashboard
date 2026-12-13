@@ -4,6 +4,7 @@ import Shell from "@/components/Shell";
 import StrengthForm from "@/components/StrengthForm";
 import { sql } from "@/lib/db";
 import { exerciseNames } from "@/lib/data";
+import { uid } from "@/lib/user";
 
 export const metadata = { title: "Edit lifts" };
 
@@ -12,10 +13,10 @@ export default async function EditLift({ params }: PageProps<"/lifts/[id]">) {
   const { id } = await params;
   const n = Number(id);
   if (!Number.isInteger(n)) notFound();
-  const [row] = await sql("SELECT * FROM strength_sessions WHERE id = $1", [n]);
+  const [row] = await sql("SELECT * FROM strength_sessions WHERE id = $1 AND user_id = $2", [n, await uid()]);
   if (!row) notFound();
   if (row.planned_id) {
-    const [p] = await sql("SELECT id FROM planned WHERE id = $1", [row.planned_id]);
+    const [p] = await sql("SELECT id FROM planned WHERE id = $1 AND user_id = $2", [row.planned_id, await uid()]);
     if (p) redirect(`/session/${p.id}`);
   }
   const names = await exerciseNames();

@@ -1,12 +1,13 @@
 /**
- * The in-app Coach chat: Claude with Mikey's training tools (run here, same as the connector)
+ * The in-app Coach chat: Claude with the signed-in person's training tools (run here, same as the connector)
  * and, when configured, AthleteData's Garmin tools (run by Anthropic through the MCP connector).
  * History is kept in `coach_chats` and only ever appended to (Claude's thinking blocks must be
  * sent back unchanged).
  */
 import Anthropic from "@anthropic-ai/sdk";
 import { sql } from "@/lib/db";
-import { INSTRUCTIONS, TOOLS } from "@/lib/mcp";
+import { instructions, TOOLS } from "@/lib/mcp";
+import { isOwner, myName, uid } from "@/lib/user";
 import { label, today } from "@/lib/dates";
 
 type Msg = Anthropic.Beta.BetaMessageParam;
@@ -36,26 +37,27 @@ const TOOL_LABELS: Record<string, string> = {
 export function coachReady() {
   return !!process.env.ANTHROPIC_API_KEY;
 }
-export function garminReady() {
-  return !!(process.env.ATHLETEDATA_MCP_URL && process.env.ATHLETEDATA_TOKEN);
+/** Garmin in the chat is the owner's own AthleteData account. */
+export async function garminReady() {
+  return !!(process.env.ATHLETEDATA_MCP_URL && process.env.ATHLETEDATA_TOKEN) && (await isOwner());
 }
 
-function systemPrompt() {
+function systemPrompt(name: string, garmin: boolean) {
   const d = today();
-  return `You are Mikey's training assistant inside his personal training app. You talk to him on his phone, often at the gym.
+  return `You are ${name}'s training assistant inside their training app. You talk to them on their phone, often at the gym.
 Keep replies short and plain: a few sentences or a short list. No tables or headings. Use kg and km.
 
-${INSTRUCTIONS}
-${garminReady() ? `You can also reach his Garmin through the ${GARMIN} tools (activities, health data, and sending workouts to his watch). Before sending anything to his watch or deleting anything, say what you're about to do in one line unless he clearly asked for exactly that.` : "Garmin isn't connected in this chat yet; if he asks for watch things, say it needs setting up."}
-When you change his schedule or log sets, say briefly what you changed.
+${instructions(name)}
+${garmin ? `You can also reach their Garmin through the ${GARMIN} tools (activities, health data, and sending workouts to their watch). Before sending anything to their watch or deleting anything, say what you're about to do in one line unless they clearly asked for exactly that.` : "Garmin isn't connected in this chat yet; if they ask for watch things, say it needs setting up."}
+When you change their schedule or log sets, say briefly what you changed.
 
-Photos: he often sends a screenshot or photo of a workout (a CrossFit class whiteboard, a gym app, a coach's message). Read it carefully and put it in the app:
+Photos: they often send a screenshot or photo of a workout (a CrossFit class whiteboard, a gym app, a coach's message). Read it carefully and put it in the app:
 - Split it into parts. Strength pieces (a lift with sets, reps or percentages, e.g. "Back squat 5x3 @ 80%", "Build to a heavy single") go in a strength session. Conditioning pieces (AMRAP, EMOM, for time, rounds, intervals, chippers, named WODs) go in a wod session. Several strength pieces on one day share one strength session; several conditioning pieces share one wod session.
 - Strength session notes hold only the lift lines, in the app's format ("Back squat 5 x 3 @ 80%", pyramids "Deadlift 5/3/1/1"), because every line becomes a row in the logger. Leave warm-ups, mobility and cool-downs out of it (mention them in the wod notes if they matter).
-- Wod session: a short title (the named WOD, or e.g. "12 min AMRAP"); notes = the workout as written, one item per line (movements, reps, loads as written, time cap), plus his score if shown ("Score: 5 rounds + 7").
-- Day: today unless the photo or his message says otherwise ("yesterday", a date on the board). A programme for several days goes on those days.
+- Wod session: a short title (the named WOD, or e.g. "12 min AMRAP"); notes = the workout as written, one item per line (movements, reps, loads as written, time cap), plus their score if shown ("Score: 5 rounds + 7").
+- Day: today unless the photo or their message says otherwise ("yesterday", a date on the board). A programme for several days goes on those days.
 - First check get_schedule for those days. If a planned session of the same kind is already there, update it instead of adding a duplicate.
-- If the photo shows what he actually lifted (weights or reps written down or logged), also save it with log_lifting against the strength session's id. Convert lb to kg (÷ 2.2046, rounded to 0.5) and say you did.
+- If the photo shows what they actually lifted (weights or reps written down or logged), also save it with log_lifting against the strength session's id. Convert lb to kg (÷ 2.2046, rounded to 0.5) and say you did.
 - If something that matters is unreadable or unclear (e.g. which day a past workout was), ask one short question instead of guessing. Otherwise just do it, then list what you added in a few short lines.
 
 Today is ${label(d, { weekday: "long", day: "numeric", month: "long", year: "numeric" })} (${d}).`;
@@ -63,7 +65,7 @@ Today is ${label(d, { weekday: "long", day: "numeric", month: "long", year: "num
 
 const CHANGES = new Set(["add_sessions", "update_session", "delete_sessions", "log_lifting"]);
 
-/** What Mikey is looking at in the app, in words, so "this session" makes sense. */
+/** What the person is looking at in the app, in words, so "this session" makes sense. */
 async function describePage(page: string): Promise<string | null> {
   let url: URL;
   try {
@@ -74,7 +76,7 @@ async function describePage(page: string): Promise<string | null> {
   const path = url.pathname;
   const planned = path.match(/^\/(session|run)\/(\d+)/);
   if (planned) {
-    const [p] = await sql("SELECT id, day, kind, title FROM planned WHERE id = $1", [Number(planned[2])]);
+    const [p] = await sql("SELECT id, day, kind, title FROM planned WHERE id = $1 AND user_id = $2", [Number(planned[2]), await uid()]);
     return p ? `the planned ${p.kind} session "${p.title}" (id ${p.id}) on ${label(p.day, { weekday: "long", day: "numeric", month: "short" })} (${p.day})` : null;
   }
   const lift = path.match(/^\/lifts\/(\d+)/);
@@ -88,11 +90,11 @@ async function describePage(page: string): Promise<string | null> {
   if (path.startsWith("/trends")) {
     const m = url.searchParams.get("m") ?? "overview";
     const what: Record<string, string> = {
-      overview: "his goals and the Coach's 4-week review",
+      overview: "their goals and the Coach's 4-week review",
       compare: "a chart comparing several trends on one chart (strength, running fitness, km, weight, body fat, recovery, strain, sleep, calories; each line on its own scale)",
       running: "running: race estimates, km per week and running fitness (pace for heart rate)",
       strength: url.searchParams.get("lift") ? `the history of one lift (${url.searchParams.get("lift")})` : "strength: the Block lifts trend and each compound lift's est. 1RM",
-      weight: "weight and body fat from his Garmin scale, with strength and running performance",
+      weight: "weight and body fat from their Garmin scale, with strength and running performance",
       recovery: "WHOOP recovery over time",
       strain: "WHOOP day strain over time",
       sleep: "WHOOP hours of sleep over time",
@@ -107,13 +109,13 @@ async function describePage(page: string): Promise<string | null> {
 
 /** The chat currently shown (the newest one). */
 export async function currentChat(): Promise<{ id: number; messages: Msg[] } | null> {
-  const [row] = await sql("SELECT id, messages FROM coach_chats ORDER BY id DESC LIMIT 1");
+  const [row] = await sql("SELECT id, messages FROM coach_chats WHERE user_id = $1 ORDER BY id DESC LIMIT 1", [await uid()]);
   if (!row) return null;
   return { id: row.id, messages: typeof row.messages === "string" ? JSON.parse(row.messages) : row.messages };
 }
 
 export async function newChat() {
-  await sql("INSERT INTO coach_chats (messages) VALUES ($1)", [[]]);
+  await sql("INSERT INTO coach_chats (messages, user_id) VALUES ($1, $2)", [[], await uid()]);
 }
 
 /** Text the person and Claude said, for showing the conversation (tool calls and thinking left out). */
@@ -135,11 +137,12 @@ export function visible(messages: Msg[]): Line[] {
   return out;
 }
 
-/** Send one message from Mikey and stream Claude's reply (running tools as needed). */
+/** Send one message from the person and stream Claude's reply (running tools as needed). */
 export type Photo = { media_type: "image/jpeg" | "image/png" | "image/webp" | "image/gif"; data: string };
 
 export async function runCoach(text: string, page: string, emit: (e: CoachEvent) => void, photos: Photo[] = []) {
   const client = new Anthropic();
+  const [me, name, garmin] = await Promise.all([uid(), myName(), garminReady()]);
   const chat = (await currentChat()) ?? (await newChat(), (await currentChat())!);
   const content: Anthropic.Beta.BetaContentBlockParam[] = [
     ...photos.map((p) => ({ type: "image" as const, source: { type: "base64" as const, media_type: p.media_type, data: p.data } })),
@@ -152,30 +155,30 @@ export async function runCoach(text: string, page: string, emit: (e: CoachEvent)
   if (where)
     messages.push({
       role: "system",
-      content: `Mikey sent the message above while looking at ${where}. Words like "this", "here" or "this session" refer to that.`,
+      content: `${name} sent the message above while looking at ${where}. Words like "this", "here" or "this session" refer to that.`,
     });
   let changed = false;
-  const save = () => sql("UPDATE coach_chats SET messages = $1, updated_at = now() WHERE id = $2", [messages, chat.id]);
+  const save = () => sql("UPDATE coach_chats SET messages = $1, updated_at = now() WHERE id = $2 AND user_id = $3", [messages, chat.id, me]);
 
   const tools: Anthropic.Beta.BetaToolUnion[] = TOOLS.map((t) => ({
     name: t.name,
     description: t.description,
     input_schema: t.inputSchema as Anthropic.Beta.BetaTool.InputSchema,
   }));
-  if (garminReady()) tools.push({ type: "mcp_toolset", mcp_server_name: GARMIN });
+  if (garmin) tools.push({ type: "mcp_toolset", mcp_server_name: GARMIN });
 
   try {
     for (let step = 0; step < MAX_STEPS; step++) {
       const stream = client.beta.messages.stream({
         model: MODEL,
         max_tokens: 16000,
-        betas: ["server-side-fallback-2026-07-01", ...(garminReady() ? ["mcp-client-2025-11-20" as const] : [])],
+        betas: ["server-side-fallback-2026-07-01", ...(garmin ? ["mcp-client-2025-11-20" as const] : [])],
         fallbacks: "default",
         output_config: { effort: "medium" },
         cache_control: { type: "ephemeral" },
-        system: systemPrompt(),
+        system: systemPrompt(name, garmin),
         tools,
-        ...(garminReady()
+        ...(garmin
           ? {
               mcp_servers: [
                 { type: "url" as const, name: GARMIN, url: process.env.ATHLETEDATA_MCP_URL!, authorization_token: process.env.ATHLETEDATA_TOKEN! },

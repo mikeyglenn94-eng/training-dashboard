@@ -5,6 +5,7 @@
 import { sql, getSetting, setSetting } from "@/lib/db";
 import { addDays, diffDays, today } from "@/lib/dates";
 import { athleteDataReady, callAthleteData } from "@/lib/athletedata";
+import { uid } from "@/lib/user";
 
 type GarminBody = {
   summaryId: string;
@@ -24,11 +25,12 @@ const FIRST = "2015-01-01";
 const pos = (v: number | undefined, div = 1) => (v && v > 0 ? Math.round((v / div) * 100) / 100 : null);
 
 export async function syncBody(force = false): Promise<number> {
-  if (!athleteDataReady()) return 0;
+  if (!(await athleteDataReady())) return 0;
   const last = Number((await getSetting("body_synced_at")) ?? 0);
   if (!force && Date.now() - last < STALE_MS) return 0;
   await setSetting("body_synced_at", String(Date.now()));
-  const [row] = await sql("SELECT max(day) AS day FROM body");
+  const me = await uid();
+  const [row] = await sql("SELECT max(day) AS day FROM body WHERE user_id = $1", [me]);
   const start = row?.day ? addDays(row.day, -7) : FIRST;
   let end = addDays(today(), 1);
   let saved = 0;
@@ -39,7 +41,7 @@ export async function syncBody(force = false): Promise<number> {
     for (const r of recs) {
       const local = r.measurementTimeInSeconds + (r.measurementTimeOffsetInSeconds ?? 0);
       await sql(
-        `INSERT INTO body (id, day, at, weight_kg, fat_pct, muscle_kg, bone_kg, water_pct, bmi) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+        `INSERT INTO body (id, day, at, weight_kg, fat_pct, muscle_kg, bone_kg, water_pct, bmi, user_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
          ON CONFLICT (id) DO UPDATE SET day=EXCLUDED.day, at=EXCLUDED.at, weight_kg=EXCLUDED.weight_kg, fat_pct=EXCLUDED.fat_pct,
            muscle_kg=EXCLUDED.muscle_kg, bone_kg=EXCLUDED.bone_kg, water_pct=EXCLUDED.water_pct, bmi=EXCLUDED.bmi`,
         [
@@ -52,6 +54,7 @@ export async function syncBody(force = false): Promise<number> {
           pos(r.boneMassInGrams, 1000),
           pos(r.bodyWaterInPercent),
           pos(r.bodyMassIndex),
+          me,
         ],
       );
       saved++;
@@ -74,7 +77,8 @@ export type TrendPoint = Reading & { trend: number; fatTrend: number | null };
  */
 export async function bodySeries(): Promise<TrendPoint[]> {
   const rows = await sql(
-    "SELECT DISTINCT ON (day) day, weight_kg, fat_pct, muscle_kg, water_pct FROM body WHERE weight_kg IS NOT NULL ORDER BY day, at",
+    "SELECT DISTINCT ON (day) day, weight_kg, fat_pct, muscle_kg, water_pct FROM body WHERE weight_kg IS NOT NULL AND user_id = $1 ORDER BY day, at",
+    [await uid()],
   );
   const out: TrendPoint[] = [];
   for (const r of rows) {

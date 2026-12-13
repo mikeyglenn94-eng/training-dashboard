@@ -1,11 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { coachReady, currentChat, newChat, runCoach, visible, type CoachEvent, type Photo } from "@/lib/coach";
+import { LIMIT_MESSAGE, takeCoachCredit } from "@/lib/limits";
+import { runAs, uid } from "@/lib/user";
 
 const TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 const MAX_PHOTOS = 4;
 const MAX_B64 = 4_000_000; // ~3 MB per photo (the app shrinks them first)
 
-// Behind the password cookie (proxy.ts). Streams the reply as one JSON event per line.
+// Behind the login cookie (proxy.ts). Streams the reply as one JSON event per line.
 export const maxDuration = 300;
 
 export async function POST(req: NextRequest) {
@@ -23,12 +25,14 @@ export async function POST(req: NextRequest) {
     })
     .slice(0, MAX_PHOTOS);
   if (!text && !photos.length) return NextResponse.json({ error: "Empty message" }, { status: 400 });
+  if (!(await takeCoachCredit())) return NextResponse.json({ error: LIMIT_MESSAGE }, { status: 429 });
+  const me = await uid();
 
   const enc = new TextEncoder();
   const stream = new ReadableStream({
     async start(controller) {
       const emit = (e: CoachEvent) => controller.enqueue(enc.encode(JSON.stringify(e) + "\n"));
-      await runCoach(text, String(body?.page ?? "").slice(0, 300), emit, photos);
+      await runAs(me, () => runCoach(text, String(body?.page ?? "").slice(0, 300), emit, photos));
       controller.close();
     },
   });

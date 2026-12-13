@@ -1,10 +1,11 @@
 /**
  * The Claude connector: a small MCP server (JSON-RPC over Streamable HTTP, stateless, JSON responses)
- * so Mikey's Claude app can read and change his training. Served at /api/mcp (see route.ts).
+ * so a person's own Claude app can read and change their training. Served at /api/mcp (see route.ts).
  */
 import { mainSets } from "./sets";
 import { revalidatePath } from "next/cache";
 import { sql } from "@/lib/db";
+import { myName, uid } from "@/lib/user";
 import { activitiesBetween, completion, plannedBetween, withWods } from "@/lib/data";
 import { addDays, isDay, today, weekStart } from "@/lib/dates";
 import { KINDS } from "@/lib/sports";
@@ -17,11 +18,11 @@ import { cellLabel } from "@/lib/board-core";
 const KIND_IDS = KINDS.map((k) => k.id);
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
-export const INSTRUCTIONS = `This is Mikey's personal training app (running from Strava, lifting logged by hand, a weekly schedule set by his coach).
+export const instructions = (name: string) => `This is ${name}'s training app (runs from Strava if connected, lifting logged by hand, a weekly schedule, often set by a coach).
 Dates are YYYY-MM-DD, weeks run Monday to Sunday, time zone Europe/London.
 When loading a coach's plan: one session per add_sessions entry; kind is one of ${KIND_IDS.join(", ")}.
 Write strength lines one per line as "Exercise sets x reps" (e.g. "Bench press 4 x 6-8") or pyramids "Exercise 10/8/6/4", and "Superset: A / B 3 x 12"; leave weights out unless asked. Keep run paces in the text (e.g. "2 km at 5:15/km") and distances as "8km" so the app can compare against Strava.
-Before changing or deleting sessions, read them with get_schedule and confirm with Mikey if anything is ambiguous.`;
+Before changing or deleting sessions, read them with get_schedule and confirm with ${name} if anything is ambiguous.`;
 
 type Tool = {
   name: string;
@@ -104,8 +105,8 @@ export const TOOLS: Tool[] = [
       if (!list.length || bad) throw new Error(`Each session needs a day (YYYY-MM-DD) and a kind (${KIND_IDS.join(", ")}).`);
       const added = [];
       for (const s of list) {
-        const [row] = await sql("INSERT INTO planned (day, kind, title, notes) VALUES ($1,$2,$3,$4) RETURNING id", [
-          s.day, s.kind, str(s.title) || "Session", str(s.notes, 4000),
+        const [row] = await sql("INSERT INTO planned (day, kind, title, notes, user_id) VALUES ($1,$2,$3,$4,$5) RETURNING id", [
+          s.day, s.kind, str(s.title) || "Session", str(s.notes, 4000), await uid(),
         ]);
         added.push({ id: row.id, day: s.day, title: str(s.title) });
       }
@@ -118,7 +119,7 @@ export const TOOLS: Tool[] = [
     description: "Change a planned session: move it to another day, or change its kind, title or notes. Only the fields given are changed.",
     inputSchema: { type: "object", properties: { id: { type: "integer" }, ...sessionShape.properties }, required: ["id"] },
     async run(a) {
-      const [p] = await sql("SELECT * FROM planned WHERE id = $1", [Number(a.id)]);
+      const [p] = await sql("SELECT * FROM planned WHERE id = $1 AND user_id = $2", [Number(a.id), await uid()]);
       if (!p) throw new Error(`No planned session with id ${a.id}.`);
       if (a.day !== undefined && !isDay(a.day)) throw new Error("day must be YYYY-MM-DD.");
       if (a.kind !== undefined && !KIND_IDS.includes(a.kind as never)) throw new Error(`kind must be one of ${KIND_IDS.join(", ")}.`);
@@ -128,9 +129,9 @@ export const TOOLS: Tool[] = [
         title: a.title !== undefined ? str(a.title) || p.title : p.title,
         notes: a.notes !== undefined ? str(a.notes, 4000) : p.notes,
       };
-      await sql("UPDATE planned SET day=$1, kind=$2, title=$3, notes=$4 WHERE id=$5", [next.day, next.kind, next.title, next.notes, p.id]);
+      await sql("UPDATE planned SET day=$1, kind=$2, title=$3, notes=$4 WHERE id=$5 AND user_id=$6", [next.day, next.kind, next.title, next.notes, p.id, await uid()]);
       // A logged lifting session moves with its plan.
-      if (next.day !== p.day) await sql("UPDATE strength_sessions SET day = $1 WHERE planned_id = $2", [next.day, p.id]);
+      if (next.day !== p.day) await sql("UPDATE strength_sessions SET day = $1 WHERE planned_id = $2 AND user_id = $3", [next.day, p.id, await uid()]);
       changed();
       return { updated: { id: p.id, ...next } };
     },
@@ -143,7 +144,7 @@ export const TOOLS: Tool[] = [
     async run(a) {
       const list = ids(a.ids);
       if (!list.length) throw new Error("Give at least one id.");
-      const rows = await sql(`DELETE FROM planned WHERE id IN (${list.map((_, i) => `$${i + 1}`).join(",")}) RETURNING id, day, title`, list);
+      const rows = await sql("DELETE FROM planned WHERE id = ANY($1) AND user_id = $2 RETURNING id, day, title", [list, await uid()]);
       changed();
       return { deleted: rows };
     },
@@ -191,7 +192,7 @@ export const TOOLS: Tool[] = [
       let title = str(a.title);
       const plannedId = Number(a.planned_id) || null;
       if (plannedId) {
-        const [p] = await sql("SELECT * FROM planned WHERE id = $1", [plannedId]);
+        const [p] = await sql("SELECT * FROM planned WHERE id = $1 AND user_id = $2", [plannedId, await uid()]);
         if (!p) throw new Error(`No planned session with id ${plannedId}.`);
         if (p.kind !== "strength") throw new Error(`Session ${plannedId} is a ${p.kind}, not a strength session.`);
         day = p.day;
@@ -200,15 +201,15 @@ export const TOOLS: Tool[] = [
       if (!isDay(day)) throw new Error("Give planned_id, or a day (YYYY-MM-DD).");
       const notes = str(a.notes, 2000);
       const [existing] = plannedId
-        ? await sql("SELECT id FROM strength_sessions WHERE planned_id = $1 ORDER BY id DESC LIMIT 1", [plannedId])
+        ? await sql("SELECT id FROM strength_sessions WHERE planned_id = $1 AND user_id = $2 ORDER BY id DESC LIMIT 1", [plannedId, await uid()])
         : [];
       if (existing) {
-        await sql("UPDATE strength_sessions SET day=$1, title=$2, notes=$3, exercises=$4 WHERE id=$5", [
-          day, title || "Strength", notes, exercises, existing.id,
+        await sql("UPDATE strength_sessions SET day=$1, title=$2, notes=$3, exercises=$4 WHERE id=$5 AND user_id=$6", [
+          day, title || "Strength", notes, exercises, existing.id, await uid(),
         ]);
       } else {
-        await sql("INSERT INTO strength_sessions (day, title, notes, exercises, planned_id) VALUES ($1,$2,$3,$4,$5)", [
-          day, title || "Strength", notes, exercises, plannedId,
+        await sql("INSERT INTO strength_sessions (day, title, notes, exercises, planned_id, user_id) VALUES ($1,$2,$3,$4,$5,$6)", [
+          day, title || "Strength", notes, exercises, plannedId, await uid(),
         ]);
       }
       changed();
@@ -231,9 +232,9 @@ export const TOOLS: Tool[] = [
       const rows = await sql(
         `SELECT s.day, e->>'name' AS name, e->'sets' AS sets, e->>'note' AS note
            FROM strength_sessions s, jsonb_array_elements(s.exercises) e
-          WHERE lower(e->>'name') LIKE $1
+          WHERE lower(e->>'name') LIKE $1 AND s.user_id = $3
           ORDER BY s.day DESC, s.id DESC LIMIT $2`,
-        [`%${name.replace(/[%_]/g, "")}%`, limit],
+        [`%${name.replace(/[%_]/g, "")}%`, limit, await uid()],
       );
       return { history: rows.map((r) => ({ day: r.day, exercise: r.name, sets: typeof r.sets === "string" ? JSON.parse(r.sets) : r.sets, note: r.note || undefined })) };
     },
@@ -268,7 +269,7 @@ export const TOOLS: Tool[] = [
   {
     name: "get_body",
     description:
-      "Weight and body composition from his Garmin scale: one reading per day (weight kg, body fat %, muscle kg) with a smoothed trend, between two dates (default last 12 weeks), plus a summary of recent change.",
+      "Weight and body composition from their Garmin scale: one reading per day (weight kg, body fat %, muscle kg) with a smoothed trend, between two dates (default last 12 weeks), plus a summary of recent change.",
     inputSchema: {
       type: "object",
       properties: { from: { type: "string", description: "YYYY-MM-DD" }, to: { type: "string", description: "YYYY-MM-DD, default today" } },
@@ -335,8 +336,8 @@ export async function handleRpc(msg: RpcRequest): Promise<Record<string, unknown
       return reply({
         protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0],
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "training-dashboard", title: "Mikey's training", version: "1.0.0" },
-        instructions: INSTRUCTIONS,
+        serverInfo: { name: "training-dashboard", title: "Training app", version: "1.0.0" },
+        instructions: instructions(await myName()),
       });
     }
     case "ping":

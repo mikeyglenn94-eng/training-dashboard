@@ -7,7 +7,8 @@
  * Stored one row per day in `whoop_days`. A day is the morning you woke up: that night's sleep, the
  * recovery WHOOP gave that morning, and the strain of the day that followed.
  */
-import { getSetting, setSetting, sql } from "./db";
+import { deleteSetting, getSetting, setSetting, sql } from "./db";
+import { isOwner, uid } from "./user";
 import { addDays, today } from "./dates";
 import type { Activity } from "./data";
 
@@ -15,8 +16,10 @@ export const WHOOP = process.env.WHOOP_API_BASE || "https://api.prod.whoop.com";
 export const WHOOP_SCOPES = "offline read:recovery read:cycles read:sleep read:workout read:profile read:body_measurement";
 
 export async function whoopKeys(): Promise<{ id: string; secret: string } | null> {
-  const id = process.env.WHOOP_CLIENT_ID || (await getSetting("whoop_client_id"));
-  const secret = process.env.WHOOP_CLIENT_SECRET || (await getSetting("whoop_client_secret"));
+  // Env keys are the owner's; everyone else pastes their own WHOOP app's keys in Settings.
+  const owner = await isOwner();
+  const id = (owner && process.env.WHOOP_CLIENT_ID) || (await getSetting("whoop_client_id"));
+  const secret = (owner && process.env.WHOOP_CLIENT_SECRET) || (await getSetting("whoop_client_secret"));
   return id && secret ? { id, secret } : null;
 }
 
@@ -58,13 +61,17 @@ export async function exchangeWhoopCode(code: string, redirectUri: string) {
 }
 
 // One refresh at a time: a second refresh with the same token would fail (it's been replaced).
-let refreshing: Promise<string> | null = null;
+// Per user: each person has their own WHOOP tokens.
+const refreshing = new Map<number, Promise<string>>();
 
 async function accessToken(force = false): Promise<string> {
   const expires = Number((await getSetting("whoop_expires_at")) ?? 0);
   const current = await getSetting("whoop_access_token");
   if (!force && current && expires > Date.now() / 1000 + 120) return current;
-  refreshing ??= (async () => {
+  const me = await uid();
+  const running = refreshing.get(me);
+  if (running) return running;
+  const job = (async () => {
     const refresh = await getSetting("whoop_refresh_token");
     if (!refresh) throw new Error("WHOOP is not connected");
     try {
@@ -80,8 +87,9 @@ async function accessToken(force = false): Promise<string> {
       }
       throw e;
     }
-  })().finally(() => (refreshing = null));
-  return refreshing;
+  })().finally(() => refreshing.delete(me));
+  refreshing.set(me, job);
+  return job;
 }
 
 async function get(path: string, params: Record<string, string>) {
@@ -264,7 +272,7 @@ export function toWorkouts(recs: Rec[]): WhoopWorkout[] {
 }
 
 export async function workoutsBetween(from: string, to: string): Promise<WhoopWorkout[]> {
-  const rows = await sql("SELECT * FROM whoop_workouts WHERE day >= $1 AND day <= $2 ORDER BY start_epoch", [from, to]);
+  const rows = await sql("SELECT * FROM whoop_workouts WHERE day >= $1 AND day <= $2 AND user_id = $3 ORDER BY start_epoch", [from, to, await uid()]);
   return rows.map(rowToWorkout);
 }
 
@@ -282,7 +290,7 @@ const rowToWorkout = (r: Record<string, unknown>): WhoopWorkout => ({
 });
 
 export async function whoopWorkout(id: string): Promise<WhoopWorkout | null> {
-  const [r] = await sql("SELECT * FROM whoop_workouts WHERE id = $1", [id]);
+  const [r] = await sql("SELECT * FROM whoop_workouts WHERE id = $1 AND user_id = $2", [id, await uid()]);
   if (!r) return null;
   const w = rowToWorkout(r);
   if (w.zones) return w;
@@ -290,8 +298,8 @@ export async function whoopWorkout(id: string): Promise<WhoopWorkout | null> {
   try {
     const [fresh] = toWorkouts([await get(`/activity/workout/${encodeURIComponent(id)}`, {})]);
     if (fresh?.zones) {
-      await sql("UPDATE whoop_workouts SET strain=$2, avg_hr=$3, max_hr=$4, kj=$5, zones=$6 WHERE id=$1", [
-        id, fresh.strain, fresh.avg_hr, fresh.max_hr ?? null, fresh.kj ?? null, fresh.zones,
+      await sql("UPDATE whoop_workouts SET strain=$2, avg_hr=$3, max_hr=$4, kj=$5, zones=$6 WHERE id=$1 AND user_id=$7", [
+        id, fresh.strain, fresh.avg_hr, fresh.max_hr ?? null, fresh.kj ?? null, fresh.zones, await uid(),
       ]);
       return { ...w, ...fresh, day: w.day };
     }
@@ -375,6 +383,7 @@ export function attachStrain(acts: Activity[], workouts: WhoopWorkout[]): Activi
 
 /** Pull new WHOOP data. Returns how many days were saved. */
 export async function syncWhoop(): Promise<number> {
+  const me = await uid();
   const last = Number((await getSetting("whoop_last_sync")) ?? 0);
   // First time: the last 6 months. After that: 4 days back, so late scores and edits are picked up.
   const start = last ? new Date(last - 4 * 86400_000).toISOString() : `${addDays(today(), -180)}T00:00:00.000Z`;
@@ -390,19 +399,20 @@ export async function syncWhoop(): Promise<number> {
   ]);
   for (const w of toWorkouts(workouts)) {
     await sql(
-      `INSERT INTO whoop_workouts (id, day, start_epoch, end_epoch, sport, strain, avg_hr, max_hr, kj, zones) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+      `INSERT INTO whoop_workouts (id, day, start_epoch, end_epoch, sport, strain, avg_hr, max_hr, kj, zones, user_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
        ON CONFLICT (id) DO UPDATE SET day=EXCLUDED.day, start_epoch=EXCLUDED.start_epoch, end_epoch=EXCLUDED.end_epoch,
-         sport=EXCLUDED.sport, strain=EXCLUDED.strain, avg_hr=EXCLUDED.avg_hr, max_hr=EXCLUDED.max_hr, kj=EXCLUDED.kj, zones=EXCLUDED.zones`,
-      [w.id, w.day, w.start, w.end, w.sport, w.strain, w.avg_hr, w.max_hr ?? null, w.kj ?? null, w.zones ?? null],
+         sport=EXCLUDED.sport, strain=EXCLUDED.strain, avg_hr=EXCLUDED.avg_hr, max_hr=EXCLUDED.max_hr, kj=EXCLUDED.kj, zones=EXCLUDED.zones
+       WHERE whoop_workouts.user_id = EXCLUDED.user_id`,
+      [w.id, w.day, w.start, w.end, w.sport, w.strain, w.avg_hr, w.max_hr ?? null, w.kj ?? null, w.zones ?? null, me],
     );
   }
   const days = toDays(sleeps, recoveries, cycles);
   for (const d of days) {
     await sql(
-      `INSERT INTO whoop_days (day, recovery, hrv, rhr, spo2, skin_temp, sleep_s, in_bed_s, sleep_perf, sleep_eff, resp_rate, strain, kcal,
+      `INSERT INTO whoop_days (user_id, day, recovery, hrv, rhr, spo2, skin_temp, sleep_s, in_bed_s, sleep_perf, sleep_eff, resp_rate, strain, kcal,
          light_s, deep_s, rem_s, awake_s, disturbances, sleep_need_s, sleep_consistency, bed_min, wake_min, updated_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22, now())
-       ON CONFLICT (day) DO UPDATE SET
+       VALUES ($23,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22, now())
+       ON CONFLICT (user_id, day) DO UPDATE SET
          recovery = COALESCE(EXCLUDED.recovery, whoop_days.recovery), hrv = COALESCE(EXCLUDED.hrv, whoop_days.hrv),
          rhr = COALESCE(EXCLUDED.rhr, whoop_days.rhr), spo2 = COALESCE(EXCLUDED.spo2, whoop_days.spo2),
          skin_temp = COALESCE(EXCLUDED.skin_temp, whoop_days.skin_temp), sleep_s = COALESCE(EXCLUDED.sleep_s, whoop_days.sleep_s),
@@ -411,7 +421,7 @@ export async function syncWhoop(): Promise<number> {
          strain = COALESCE(EXCLUDED.strain, whoop_days.strain), kcal = COALESCE(EXCLUDED.kcal, whoop_days.kcal),
          light_s = COALESCE(EXCLUDED.light_s, whoop_days.light_s), deep_s = COALESCE(EXCLUDED.deep_s, whoop_days.deep_s), rem_s = COALESCE(EXCLUDED.rem_s, whoop_days.rem_s), awake_s = COALESCE(EXCLUDED.awake_s, whoop_days.awake_s), disturbances = COALESCE(EXCLUDED.disturbances, whoop_days.disturbances), sleep_need_s = COALESCE(EXCLUDED.sleep_need_s, whoop_days.sleep_need_s), sleep_consistency = COALESCE(EXCLUDED.sleep_consistency, whoop_days.sleep_consistency), bed_min = COALESCE(EXCLUDED.bed_min, whoop_days.bed_min), wake_min = COALESCE(EXCLUDED.wake_min, whoop_days.wake_min), updated_at = now()`,
       [d.day, d.recovery, d.hrv, d.rhr, d.spo2, d.skin_temp, d.sleep_s, d.in_bed_s, d.sleep_perf, d.sleep_eff, d.resp_rate, d.strain, d.kcal,
-        d.light_s, d.deep_s, d.rem_s, d.awake_s, d.disturbances, d.sleep_need_s, d.sleep_consistency, d.bed_min, d.wake_min],
+        d.light_s, d.deep_s, d.rem_s, d.awake_s, d.disturbances, d.sleep_need_s, d.sleep_consistency, d.bed_min, d.wake_min, me],
     );
   }
   await setSetting("whoop_last_sync", String(Date.now()));
@@ -424,9 +434,9 @@ export async function syncWhoop(): Promise<number> {
 async function claimLock(key: string, seconds: number): Promise<boolean> {
   const now = Date.now();
   const rows = await sql(
-    `INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
+    `INSERT INTO settings (user_id, key, value) VALUES ($4, $1, $2) ON CONFLICT (user_id, key) DO UPDATE SET value = EXCLUDED.value
      WHERE settings.value::bigint < $3 RETURNING key`,
-    [key, String(now), String(now - seconds * 1000)],
+    [key, String(now), String(now - seconds * 1000), await uid()],
   );
   return rows.length > 0;
 }
@@ -445,7 +455,7 @@ export async function syncWhoopIfStale(minutes = 30) {
     try {
       await syncWhoop();
     } finally {
-      await sql("DELETE FROM settings WHERE key = 'whoop_sync_lock'");
+      await deleteSetting("whoop_sync_lock");
     }
   } catch (e) {
     console.error("[whoop sync]", e);
@@ -458,11 +468,11 @@ export async function disconnectWhoop() {
     const token = await getSetting("whoop_access_token");
     if (token) await fetch(`${WHOOP}/developer/v2/user/access`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
   } catch {}
-  await sql("DELETE FROM settings WHERE key IN ('whoop_access_token','whoop_refresh_token','whoop_expires_at','whoop_last_sync')");
+  await deleteSetting("whoop_access_token", "whoop_refresh_token", "whoop_expires_at", "whoop_last_sync");
 }
 
 export async function whoopDays(from: string, to = today()): Promise<WhoopDay[]> {
-  const rows = await sql("SELECT * FROM whoop_days WHERE day >= $1 AND day <= $2 ORDER BY day", [from, to]);
+  const rows = await sql("SELECT * FROM whoop_days WHERE day >= $1 AND day <= $2 AND user_id = $3 ORDER BY day", [from, to, await uid()]);
   return rows.map((r) => ({
     day: r.day,
     recovery: r.recovery,

@@ -1,10 +1,21 @@
 import { getSetting, setSetting, sql } from "./db";
+import { isOwner, uid } from "./user";
 import { addDays, today } from "./dates";
 
 const API = "https://www.strava.com/api/v3";
 
-export function stravaConfigured() {
-  return Boolean(process.env.STRAVA_CLIENT_ID && process.env.STRAVA_CLIENT_SECRET);
+/**
+ * Each person uses their own Strava API app (Strava lets a new app connect only its owner), pasted
+ * in Settings. The owner's can also come from STRAVA_CLIENT_ID / STRAVA_CLIENT_SECRET.
+ */
+export async function stravaKeys(): Promise<{ id: string; secret: string } | null> {
+  const id = (await getSetting("strava_client_id")) || ((await isOwner()) ? process.env.STRAVA_CLIENT_ID : "");
+  const secret = (await getSetting("strava_client_secret")) || ((await isOwner()) ? process.env.STRAVA_CLIENT_SECRET : "");
+  return id && secret ? { id, secret } : null;
+}
+
+export async function stravaConfigured() {
+  return Boolean(await stravaKeys());
 }
 
 export async function stravaConnected() {
@@ -14,12 +25,14 @@ export async function stravaConnected() {
 type TokenResponse = { access_token: string; refresh_token: string; expires_at: number };
 
 async function tokenRequest(body: Record<string, string>): Promise<TokenResponse> {
+  const keys = await stravaKeys();
+  if (!keys) throw new Error("Strava keys are not set");
   const res = await fetch("https://www.strava.com/oauth/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
-      client_id: process.env.STRAVA_CLIENT_ID!,
-      client_secret: process.env.STRAVA_CLIENT_SECRET!,
+      client_id: keys.id,
+      client_secret: keys.secret,
       ...body,
     }),
     cache: "no-store",
@@ -65,7 +78,8 @@ type StravaActivity = {
 /** Pull new activities from Strava. Returns how many were saved. */
 export async function syncStrava(): Promise<number> {
   const token = await accessToken();
-  const latest = await sql("SELECT MAX(start_epoch) AS e FROM activities");
+  const me = await uid();
+  const latest = await sql("SELECT MAX(start_epoch) AS e FROM activities WHERE user_id = $1", [me]);
   const fallback = Math.floor(new Date(addDays(today(), -180)).getTime() / 1000);
   // Re-check the last 2 days so edits and late uploads are picked up.
   const after = latest[0]?.e ? Number(latest[0].e) - 2 * 86400 : fallback;
@@ -80,11 +94,12 @@ export async function syncStrava(): Promise<number> {
     const list = (await res.json()) as StravaActivity[];
     for (const a of list) {
       await sql(
-        `INSERT INTO activities (id, sport, name, day, start_epoch, distance_m, moving_s, elevation_m, avg_hr)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+        `INSERT INTO activities (id, sport, name, day, start_epoch, distance_m, moving_s, elevation_m, avg_hr, user_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
          ON CONFLICT (id) DO UPDATE SET sport=EXCLUDED.sport, name=EXCLUDED.name, day=EXCLUDED.day,
            start_epoch=EXCLUDED.start_epoch, distance_m=EXCLUDED.distance_m, moving_s=EXCLUDED.moving_s,
-           elevation_m=EXCLUDED.elevation_m, avg_hr=EXCLUDED.avg_hr`,
+           elevation_m=EXCLUDED.elevation_m, avg_hr=EXCLUDED.avg_hr
+         WHERE activities.user_id = EXCLUDED.user_id`,
         [
           a.id,
           a.sport_type || a.type,
@@ -95,6 +110,7 @@ export async function syncStrava(): Promise<number> {
           Math.round(a.moving_time || 0),
           a.total_elevation_gain || 0,
           a.average_heartrate ?? null,
+          me,
         ],
       );
       saved++;
@@ -108,7 +124,7 @@ export async function syncStrava(): Promise<number> {
 /** Sync if the last sync was more than `minutes` ago. Never throws. */
 export async function syncIfStale(minutes = 15) {
   try {
-    if (!stravaConfigured() || !(await stravaConnected())) return;
+    if (!(await stravaConnected())) return;
     const last = Number((await getSetting("strava_last_sync")) ?? 0);
     if (Date.now() - last < minutes * 60_000) return;
     await syncStrava();
@@ -121,16 +137,17 @@ export type Lap = { distance_m: number; moving_s: number };
 
 /** Laps for one activity, fetched from Strava once and then kept. */
 export async function activityLaps(id: string | number): Promise<Lap[]> {
-  const [row] = await sql("SELECT laps FROM activities WHERE id = $1", [id]);
-  if (row?.laps) return typeof row.laps === "string" ? JSON.parse(row.laps) : row.laps;
-  if (!stravaConfigured() || !(await stravaConnected())) return [];
+  const [row] = await sql("SELECT laps FROM activities WHERE id = $1 AND user_id = $2", [id, await uid()]);
+  if (!row) return [];
+  if (row.laps) return typeof row.laps === "string" ? JSON.parse(row.laps) : row.laps;
+  if (!(await stravaConnected())) return [];
   try {
     const token = await accessToken();
     const res = await fetch(`${API}/activities/${id}/laps`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
     if (!res.ok) throw new Error(`Strava laps error ${res.status}`);
     const raw = (await res.json()) as { distance: number; moving_time: number }[];
     const laps: Lap[] = raw.map((l) => ({ distance_m: l.distance || 0, moving_s: Math.round(l.moving_time || 0) }));
-    await sql("UPDATE activities SET laps = $1 WHERE id = $2", [laps, id]);
+    await sql("UPDATE activities SET laps = $1 WHERE id = $2 AND user_id = $3", [laps, id, await uid()]);
     return laps;
   } catch (e) {
     console.error(e);
@@ -143,17 +160,17 @@ export async function activityLaps(id: string | number): Promise<Lap[]> {
  * they're fetched once when first needed and kept. Null when there are none.
  */
 export async function activityCalories(id: string | number): Promise<number | null> {
-  const [row] = await sql("SELECT calories FROM activities WHERE id = $1", [id]);
+  const [row] = await sql("SELECT calories FROM activities WHERE id = $1 AND user_id = $2", [id, await uid()]);
   if (!row) return null;
   if (row.calories != null) return Number(row.calories) > 0 ? Number(row.calories) : null;
-  if (!stravaConfigured() || !(await stravaConnected())) return null;
+  if (!(await stravaConnected())) return null;
   try {
     const token = await accessToken();
     const res = await fetch(`${API}/activities/${id}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
     if (!res.ok) throw new Error(`Strava activity error ${res.status}`);
     const a = (await res.json()) as { calories?: number };
     const kcal = typeof a.calories === "number" && a.calories > 0 ? Math.round(a.calories) : 0;
-    await sql("UPDATE activities SET calories = $1 WHERE id = $2", [kcal, id]);
+    await sql("UPDATE activities SET calories = $1 WHERE id = $2 AND user_id = $3", [kcal, id, await uid()]);
     return kcal || null;
   } catch (e) {
     console.error(e);

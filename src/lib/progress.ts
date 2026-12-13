@@ -1,6 +1,7 @@
 import { mainSets, setText } from "./sets";
 import { sql } from "./db";
 import type { Exercise } from "./data";
+import { uid } from "./user";
 
 export type Point = { day: string; weight: number; reps: number; e1rm: number; sets: string };
 export type Lift = { key: string; name: string; points: Point[]; best: Point; last: Point };
@@ -29,7 +30,7 @@ export function isCompound(name: string): boolean {
 
 /** Every exercise with its best set from each session, oldest first. */
 export async function liftHistory(): Promise<Lift[]> {
-  const rows = await sql("SELECT day, exercises FROM strength_sessions ORDER BY day, id");
+  const rows = await sql("SELECT day, exercises FROM strength_sessions WHERE user_id = $1 ORDER BY day, id", [await uid()]);
   const map = new Map<string, Lift>();
   for (const r of rows) {
     const ex: Exercise[] = typeof r.exercises === "string" ? JSON.parse(r.exercises) : r.exercises;

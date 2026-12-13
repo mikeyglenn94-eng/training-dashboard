@@ -10,6 +10,7 @@ import { label } from "@/lib/dates";
 import { parsePlan } from "@/lib/plan";
 import { boardHintsFor } from "@/lib/board";
 import type { Kind } from "@/lib/sports";
+import { uid } from "@/lib/user";
 
 export const metadata = { title: "Session" };
 
@@ -18,14 +19,14 @@ export default async function SessionPage({ params, searchParams }: PageProps<"/
   const sp = await searchParams;
   const n = Number(id);
   if (!Number.isInteger(n)) notFound();
-  const [p] = await sql("SELECT * FROM planned WHERE id = $1", [n]);
+  const [p] = await sql("SELECT * FROM planned WHERE id = $1 AND user_id = $2", [n, await uid()]);
   // Already deleted (e.g. a stale tab): just go to the calendar.
   if (!p) redirect(scheduleBack(sp.back, ""));
   const back = scheduleBack(sp.back, p.day);
   if (p.kind !== "strength") redirect(`/run/${n}${sp.back ? `?back=${encodeURIComponent(String(sp.back))}` : ""}`);
 
   const [[log], names, last, dayActs] = await Promise.all([
-    sql("SELECT * FROM strength_sessions WHERE planned_id = $1 ORDER BY id DESC LIMIT 1", [n]),
+    sql("SELECT * FROM strength_sessions WHERE planned_id = $1 AND user_id = $2 ORDER BY id DESC LIMIT 1", [n, await uid()]),
     exerciseNames(),
     lastSets(),
     activitiesBetween(p.day, p.day),

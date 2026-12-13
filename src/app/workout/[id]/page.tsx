@@ -15,7 +15,7 @@ export const metadata = { title: "Workout" };
 export default async function WorkoutPage({ params, searchParams }: PageProps<"/workout/[id]">) {
   const { id } = await params;
   const sp = await searchParams;
-  await syncUpTo(syncWhoopIfStale());
+  await syncUpTo(() => syncWhoopIfStale());
   const w = await whoopWorkout(decodeURIComponent(id));
   if (!w) notFound();
 

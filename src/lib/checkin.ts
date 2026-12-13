@@ -141,7 +141,7 @@ export function checkinDigest(f: CheckinFacts): string {
     `Planned sessions: ${f.planned}; done so far: ${f.done}; missed: ${f.missed.length}; still to do: ${f.toCome.length}${f.partly ? ` (${f.partly} of them only partly, but counted as done)` : ""}.`,
     f.missed.length ? `Missed: ${f.missed.map((s) => `${d(s.day)} ${s.kind} "${s.title}"`).join("; ")}.` : "Missed: none.",
     f.toCome.length
-      ? `Still to come this week (NOT missed, he will do these, including any on today ${d(f.upTo)}): ${f.toCome.map((s) => `${d(s.day)} ${s.kind} "${s.title}"`).join("; ")}.`
+      ? `Still to come this week (NOT missed, they will do these, including any on today ${d(f.upTo)}): ${f.toCome.map((s) => `${d(s.day)} ${s.kind} "${s.title}"`).join("; ")}.`
       : "",
     `Running: ${f.runKm.toFixed(1)} km in ${f.runs} runs${f.planKm ? ` (plan for the whole week ${f.planKm.toFixed(1)} km)` : ""}; last week ${f.lastWeekKm.toFixed(1)} km.${f.longestRun ? ` Longest: ${f.longestRun.km.toFixed(1)} km "${f.longestRun.name}" on ${d(f.longestRun.day)}.` : ""}`,
     `Lifting: ${f.lifts} sessions logged, ${f.sets} working sets, ${f.liftedKg.toLocaleString("en-GB")} kg lifted in total. Other workouts (WODs etc.): ${f.other}.`,

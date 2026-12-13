@@ -12,6 +12,7 @@ import { km, sportToKind, type Kind } from "@/lib/sports";
 import { activityCalories, activityLaps, syncIfStale } from "@/lib/strava";
 import { whoopWorkout } from "@/lib/whoop";
 import HrZones from "@/components/HrZones";
+import { uid } from "@/lib/user";
 
 export const metadata = { title: "Run" };
 
@@ -20,7 +21,7 @@ export default async function RunPage({ params, searchParams }: PageProps<"/run/
   const sp = await searchParams;
   const n = Number(id);
   if (!Number.isInteger(n)) notFound();
-  const [p] = await sql("SELECT * FROM planned WHERE id = $1", [n]);
+  const [p] = await sql("SELECT * FROM planned WHERE id = $1 AND user_id = $2", [n, await uid()]);
   // Already deleted (e.g. a stale tab): just go to the calendar.
   if (!p) redirect(scheduleBack(sp.back, ""));
   if (p.kind === "strength") redirect(`/session/${n}${sp.back ? `?back=${encodeURIComponent(String(sp.back))}` : ""}`);
@@ -32,8 +33,8 @@ export default async function RunPage({ params, searchParams }: PageProps<"/run/
     if (w?.whoopId) redirect(`/workout/${encodeURIComponent(w.whoopId)}?back=${encodeURIComponent(back)}`);
   }
 
-  await syncUpTo(syncIfStale());
-  const rows = await sql("SELECT * FROM activities WHERE day = $1 ORDER BY start_epoch", [p.day]);
+  await syncUpTo(() => syncIfStale());
+  const rows = await sql("SELECT * FROM activities WHERE day = $1 AND user_id = $2 ORDER BY start_epoch", [p.day, await uid()]);
   const runs = rows.filter((r) => sportToKind(r.sport) === p.kind);
   const targets = targetPaces(`${p.title}\n${p.notes}`);
   const planKm = plannedKm(p.title, p.notes);

@@ -4,6 +4,7 @@ import { sportToKind, type Kind } from "./sports";
 import { parsePlan } from "@/lib/plan";
 import { plannedKm } from "@/lib/running";
 import { mainSets } from "@/lib/sets";
+import { uid } from "./user";
 
 /** `drop`: a drop set, done straight after the set before it at a lighter weight (see lib/sets.ts). */
 export type SetEntry = { weight: number | null; reps: number | null; drop?: boolean };
@@ -36,12 +37,12 @@ export type Planned = { id: number; day: string; kind: Kind; title: string; note
 
 export async function activitiesBetween(from: string, to: string): Promise<Activity[]> {
   const cardio = await sql(
-    "SELECT * FROM activities WHERE day >= $1 AND day <= $2 ORDER BY start_epoch DESC",
-    [from, to],
+    "SELECT * FROM activities WHERE day >= $1 AND day <= $2 AND user_id = $3 ORDER BY start_epoch DESC",
+    [from, to, await uid()],
   );
   const lifts = await sql(
-    "SELECT * FROM strength_sessions WHERE day >= $1 AND day <= $2 ORDER BY day DESC, id DESC",
-    [from, to],
+    "SELECT * FROM strength_sessions WHERE day >= $1 AND day <= $2 AND user_id = $3 ORDER BY day DESC, id DESC",
+    [from, to, await uid()],
   );
   const a: Activity[] = cardio.map((r) => ({
     id: `s${r.id}`,
@@ -76,7 +77,7 @@ export async function activitiesBetween(from: string, to: string): Promise<Activ
 }
 
 export async function plannedBetween(from: string, to: string): Promise<Planned[]> {
-  const rows = await sql("SELECT * FROM planned WHERE day >= $1 AND day <= $2 ORDER BY day, id", [from, to]);
+  const rows = await sql("SELECT * FROM planned WHERE day >= $1 AND day <= $2 AND user_id = $3 ORDER BY day, id", [from, to, await uid()]);
   return rows as Planned[];
 }
 
@@ -172,14 +173,15 @@ export function tonnage(ex: Exercise[] = []): number {
 
 export async function exerciseNames(): Promise<string[]> {
   const rows = await sql(
-    "SELECT DISTINCT e->>'name' AS name FROM strength_sessions, jsonb_array_elements(exercises) e ORDER BY 1",
+    "SELECT DISTINCT e->>'name' AS name FROM strength_sessions, jsonb_array_elements(exercises) e WHERE user_id = $1 ORDER BY 1",
+    [await uid()],
   );
   return rows.map((r) => r.name).filter(Boolean);
 }
 
 /** The most recent sets logged for each exercise, for "last time" hints. */
 export async function lastSets(): Promise<Record<string, { day: string; sets: SetEntry[]; note?: string }>> {
-  const rows = await sql("SELECT day, exercises FROM strength_sessions ORDER BY day DESC, id DESC LIMIT 60");
+  const rows = await sql("SELECT day, exercises FROM strength_sessions WHERE user_id = $1 ORDER BY day DESC, id DESC LIMIT 60", [await uid()]);
   const out: Record<string, { day: string; sets: SetEntry[]; note?: string }> = {};
   for (const r of rows) {
     const ex: Exercise[] = typeof r.exercises === "string" ? JSON.parse(r.exercises) : r.exercises;

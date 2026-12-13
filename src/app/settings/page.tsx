@@ -1,41 +1,78 @@
 import { headers } from "next/headers";
 import Shell from "@/components/Shell";
 import CopyField from "@/components/CopyField";
-import { clearWhoopKeys, disconnectStrava, disconnectWhoopAction, logout, saveRunTarget, saveWhoopKeys, syncNow, syncWhoopNow } from "../actions";
+import {
+  changePassword,
+  clearStravaKeys,
+  clearWhoopKeys,
+  disconnectStrava,
+  disconnectWhoopAction,
+  logout,
+  makeConnectorKey,
+  newInviteCode,
+  removeConnectorKey,
+  saveRunTarget,
+  saveStravaKeys,
+  saveWhoopKeys,
+  syncNow,
+  syncWhoopNow,
+} from "../actions";
 import { getSetting, sql } from "@/lib/db";
 import { TZ } from "@/lib/dates";
-import { stravaConfigured, stravaConnected } from "@/lib/strava";
+import { stravaKeys, stravaConnected } from "@/lib/strava";
 import { whoopConnected, whoopKeys } from "@/lib/whoop";
+import { OWNER_ID, uid } from "@/lib/user";
+import { COACH_DAILY_LIMIT } from "@/lib/limits";
 
 export const metadata = { title: "Settings" };
 
 export default async function Settings({ searchParams }: PageProps<"/settings">) {
-  const { strava, whoop } = await searchParams;
+  const { strava, whoop, claude, pw, welcome } = await searchParams;
+  const me = await uid();
+  const owner = me === OWNER_ID;
+  const [[user], sKeys, invite, mcpKey] = await Promise.all([
+    sql("SELECT name, email FROM users WHERE id = $1", [me]),
+    stravaKeys(),
+    owner ? getSetting("invite_code") : null,
+    getSetting("mcp_key"),
+  ]);
   const [connected, last, count, target, wKeys, wConnected, wLast, wCount] = await Promise.all([
     stravaConnected(),
     getSetting("strava_last_sync"),
-    sql("SELECT COUNT(*)::int AS n FROM activities"),
+    sql("SELECT COUNT(*)::int AS n FROM activities WHERE user_id = $1", [await uid()]),
     getSetting("weekly_km_target"),
     whoopKeys(),
     whoopConnected(),
     getSetting("whoop_last_sync"),
-    sql("SELECT COUNT(*)::int AS n FROM whoop_days"),
+    sql("SELECT COUNT(*)::int AS n FROM whoop_days WHERE user_id = $1", [await uid()]),
   ]);
   const when = (ms: string | null) =>
     ms ? new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: TZ }).format(new Date(Number(ms))) : "Never";
   const lastText = when(last);
   const h = await headers();
-  const origin = `${h.get("x-forwarded-proto") ?? "http"}://${h.get("x-forwarded-host") ?? h.get("host")}`;
+  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "";
+  const origin = `${h.get("x-forwarded-proto") ?? "http"}://${host}`;
 
   return (
     <Shell help="settings" title="Settings">
-      <section className="card space-y-3">
+      {welcome && (
+        <section className="card mb-4 border border-lime-400/30">
+          <h2 className="text-lg font-bold">Welcome, {user?.name}!</h2>
+          <p className="mt-1 text-sm text-zinc-300">
+            Your account is ready. Add sessions on the Schedule tab and log your lifts there. If you use Strava or WHOOP, connect them below so your runs, sleep and recovery come in by
+            themselves. Both are optional.
+          </p>
+        </section>
+      )}
+
+      <h2 id="apps" className="label mb-2 mt-1 scroll-mt-4">Connected apps (optional)</h2>
+      <section id="strava" className="card scroll-mt-4 space-y-3">
         <h2 className="label">Strava</h2>
         {strava === "denied" && <p className="text-sm text-rose-400">Strava access was not granted. Tick the box to share activities and try again.</p>}
-        {strava === "error" && <p className="text-sm text-rose-400">Something went wrong connecting to Strava. Please try again.</p>}
-        {!stravaConfigured() ? (
-          <p className="text-zinc-400">Strava keys have not been added to the app yet.</p>
-        ) : connected ? (
+        {strava === "error" && <p className="text-sm text-rose-400">Something went wrong connecting to Strava. Check the Authorization Callback Domain in your Strava app is exactly the one below, then try again.</p>}
+        {strava === "missing" && <p className="text-sm text-rose-400">Paste both the Client ID (a number) and the Client Secret.</p>}
+        {strava === "nokeys" && <p className="text-sm text-rose-400">Add your Strava app&apos;s keys first (steps below).</p>}
+        {connected ? (
           <>
             <p>
               <span className="text-lime-400">Connected.</span>{" "}
@@ -44,17 +81,52 @@ export default async function Settings({ searchParams }: PageProps<"/settings">)
             <form action={syncNow}><button className="btn-ghost w-full">Check for new activities</button></form>
             <form action={disconnectStrava}><button className="w-full py-2 text-sm text-zinc-500">Disconnect Strava</button></form>
           </>
+        ) : sKeys ? (
+          <>
+            {strava === "keys" && <p className="text-sm text-lime-400">Keys saved. Last step:</p>}
+            <p className="text-sm text-zinc-400">Tap Connect, sign in to Strava if asked, then tap Authorize.</p>
+            <a href="/api/strava/connect" className="btn-primary w-full bg-orange-500 text-white">Connect with Strava</a>
+            <form action={clearStravaKeys}><button className="w-full py-2 text-sm text-zinc-500">Start again with new keys</button></form>
+          </>
         ) : (
-          <a href="/api/strava/connect" className="btn-primary w-full bg-orange-500 text-white">Connect with Strava</a>
+          <>
+            <p className="text-sm text-zinc-400">
+              Pulls in your runs, rides and other activities by themselves (Garmin, Apple Watch, Coros and so on all work through Strava). One-time setup, about 5 minutes,
+              easiest on a computer:
+            </p>
+            <ol className="list-decimal space-y-2 pl-5 text-[15px] text-zinc-300">
+              <li>
+                Open{" "}
+                <a href="https://www.strava.com/settings/api" target="_blank" rel="noreferrer" className="text-lime-400 underline">
+                  strava.com/settings/api
+                </a>{" "}
+                and sign in with your normal Strava login.
+              </li>
+              <li>
+                Fill in: Application Name <span className="text-zinc-100">Training app</span>, Category <span className="text-zinc-100">Training</span>, and the Website and
+                Authorization Callback Domain below (copy them exactly). Tick the box to agree and tap Create.
+              </li>
+              <li>If it asks for an app icon, upload any picture (a photo is fine).</li>
+              <li>On the next page, copy the Client ID and the Client Secret (tap &quot;show&quot; first) into the boxes below and tap Save.</li>
+            </ol>
+            <CopyField label="Website" value={origin} />
+            <CopyField label="Authorization Callback Domain" value={host} />
+            <form action={saveStravaKeys} className="space-y-2 pt-1">
+              <input name="client_id" placeholder="Client ID (a number)" inputMode="numeric" autoComplete="off" className="input" />
+              <input name="client_secret" type="password" placeholder="Client Secret" autoComplete="off" className="input" />
+              <button className="btn-primary w-full">Save</button>
+            </form>
+          </>
         )}
       </section>
 
-      <section className="card mt-4 space-y-3">
+      <section id="whoop" className="card mt-4 scroll-mt-4 space-y-3">
         <h2 className="label">WHOOP</h2>
         {whoop === "denied" && <p className="text-sm text-rose-400">WHOOP access was not given. Try again and tap Allow.</p>}
         {whoop === "error" && <p className="text-sm text-rose-400">Something went wrong connecting to WHOOP. Check the Redirect URL in your WHOOP app matches the one below, then try again.</p>}
         {whoop === "missing" && <p className="text-sm text-rose-400">Paste both the Client ID and the Client Secret.</p>}
         {whoop === "connected" && <p className="text-sm text-lime-400">WHOOP connected. Your recovery is on the Home screen.</p>}
+        {whoop === "nokeys" && <p className="text-sm text-rose-400">Add your WHOOP app&apos;s keys first (steps below).</p>}
         {wConnected ? (
           <>
             <p>
@@ -98,6 +170,37 @@ export default async function Settings({ searchParams }: PageProps<"/settings">)
         )}
       </section>
 
+
+      <section id="claude" className="card mt-4 scroll-mt-4 space-y-3">
+        <h2 className="label">Your Claude app (optional)</h2>
+        <p className="text-sm text-zinc-400">
+          Lets the Claude app on your phone read and change your plan and log your lifts by chat, e.g. &quot;add my coach&apos;s plan for next week&quot;.
+        </p>
+        {owner && !mcpKey ? (
+          <p className="text-sm text-zinc-300">Yours is already set up.</p>
+        ) : mcpKey ? (
+          <>
+            {claude === "new" && <p className="text-sm text-lime-400">Done. Now add it to Claude:</p>}
+            <ol className="list-decimal space-y-2 pl-5 text-[15px] text-zinc-300">
+              <li>In the Claude app or claude.ai, open Settings, then Connectors, then Add custom connector.</li>
+              <li>
+                Name it <span className="text-zinc-100">Training app</span> and paste the link below as the URL. If it asks how to sign in, pick{" "}
+                <span className="text-zinc-100">No sign in</span>.
+              </li>
+              <li>Start a new chat and ask &quot;what&apos;s on my schedule this week?&quot;</li>
+            </ol>
+            <CopyField label="Your private link (don't share it: it opens your training data)" value={`${origin}/api/mcp/${mcpKey}`} />
+            <form action={removeConnectorKey}>
+              <button className="w-full py-2 text-sm text-zinc-500">Turn this link off</button>
+            </form>
+          </>
+        ) : (
+          <form action={makeConnectorKey}>
+            <button className="btn-ghost w-full">Make my link</button>
+          </form>
+        )}
+      </section>
+
       <section className="card mt-4 space-y-3">
         <h2 className="label">Weekly running target</h2>
         <p className="text-sm text-zinc-400">
@@ -110,9 +213,49 @@ export default async function Settings({ searchParams }: PageProps<"/settings">)
         </form>
       </section>
 
-      <form action={logout} className="mt-4">
-        <button className="btn-ghost w-full">Sign out</button>
-      </form>
+      {owner && (
+        <section className="card mt-4 space-y-3">
+          <h2 className="label">Invite people</h2>
+          <p className="text-sm text-zinc-400">
+            Send someone the sign-up link and the code. Each person gets their own private account. Their coach chat is capped at {COACH_DAILY_LIMIT} messages a day,
+            which come out of your Claude credit.
+          </p>
+          {invite ? (
+            <>
+              <CopyField label="Sign-up link" value={`${origin}/signup`} />
+              <CopyField label="Invite code" value={invite} />
+              <form action={newInviteCode}>
+                <button className="w-full py-2 text-sm text-zinc-500">Make a new code (the old one stops working)</button>
+              </form>
+            </>
+          ) : (
+            <form action={newInviteCode}>
+              <button className="btn-primary w-full">Make an invite code</button>
+            </form>
+          )}
+        </section>
+      )}
+
+      <section id="account" className="card mt-4 scroll-mt-4 space-y-3">
+        <h2 className="label">Your account</h2>
+        <p className="text-[15px]">
+          {user?.name} <span className="text-zinc-400">· {user?.email}</span>
+        </p>
+        {pw === "changed" && <p className="text-sm text-lime-400">Password changed.</p>}
+        {pw === "wrong" && <p className="text-sm text-rose-400">Your current password isn&apos;t right.</p>}
+        {pw === "short" && <p className="text-sm text-rose-400">Use a new password of at least 8 characters.</p>}
+        <details>
+          <summary className="cursor-pointer text-sm text-zinc-300">Change password</summary>
+          <form action={changePassword} className="mt-2 space-y-2">
+            <input name="current" type="password" autoComplete="current-password" placeholder="Current password" className="input" required />
+            <input name="next" type="password" autoComplete="new-password" minLength={8} placeholder="New password (8+ characters)" className="input" required />
+            <button className="btn-primary w-full">Change password</button>
+          </form>
+        </details>
+        <form action={logout}>
+          <button className="btn-ghost w-full">Sign out</button>
+        </form>
+      </section>
     </Shell>
   );
 }

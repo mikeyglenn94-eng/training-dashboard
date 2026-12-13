@@ -14,7 +14,7 @@ export default async function Schedule({ searchParams }: PageProps<"/schedule">)
   const view: View = sp.view === "day" || sp.view === "month" ? sp.view : "week";
   const now = today();
   const date = isDay(sp.date) ? sp.date : now;
-  await syncUpTo(syncIfStale());
+  await syncUpTo(() => syncIfStale());
 
   let days: string[];
   let title: string;
