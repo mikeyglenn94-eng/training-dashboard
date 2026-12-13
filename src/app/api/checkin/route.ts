@@ -13,6 +13,7 @@ Write 2 or 3 short sentences, under 60 words in total, in plain everyday words (
 Use only the facts given and be specific. Don't just repeat the numbers: say what they mean.
 For a mid-week check: say how the week is going and give one concrete suggestion for the rest of the week (for example ease off if recovery is low, or how to fit in a missed session without cramming).
 For a weekly wrap-up: say what went well, what slipped, and one thing to focus on next week.
+Only sessions listed as "Missed" were missed. Sessions still to come (including today's) are not missed and must not be called missed, skipped or not done: at most mention them as still to do.
 If he has goals, tie it to them. Warm and direct, no fluff, no headings, no bullet points, no emoji.`;
 
 export async function POST(req: Request) {

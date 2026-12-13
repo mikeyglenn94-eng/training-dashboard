@@ -26,7 +26,7 @@ export default function CheckinCard({ f, note }: { f: CheckinFacts; note: string
         <CheckinNote initial={note} kind={f.kind} week={f.week} />
 
         <div className="grid grid-cols-2 gap-2">
-          <Stat name="Sessions" value={`${f.done} of ${f.planned}`} sub={[f.missed.length ? `${f.missed.length} missed` : f.done ? "none missed" : "", f.partly ? `${f.partly} partly` : ""].filter(Boolean).join(" · ")} warn={f.missed.length > 0} />
+          <Stat name="Sessions" value={`${f.done} of ${f.planned}`} sub={[f.missed.length ? `${f.missed.length} missed` : f.done ? "none missed" : "", f.toCome.length ? `${f.toCome.length} to do` : "", f.partly ? `${f.partly} partly` : ""].filter(Boolean).join(" · ")} warn={f.missed.length > 0} />
           <Stat
             name="Running"
             value={`${f.runKm.toFixed(1)} km`}
@@ -60,7 +60,7 @@ export default function CheckinCard({ f, note }: { f: CheckinFacts; note: string
         )}
 
         {f.missed.length > 0 && <List title="Missed" items={f.missed} tone="text-amber-400" />}
-        {f.kind === "mid" && f.toCome.length > 0 && <List title="Still to come" items={f.toCome} now={now} />}
+        {f.toCome.length > 0 && <List title={f.kind === "wrap" ? "Still to do today" : "Still to come"} items={f.toCome} now={now} />}
         {f.kind === "wrap" && f.nextWeek.length > 0 && <List title={f.finished ? "This week" : "Next week"} items={f.nextWeek} now={now} />}
       </section>
     </Dismissable>

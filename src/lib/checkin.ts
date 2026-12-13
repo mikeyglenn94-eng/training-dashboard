@@ -138,9 +138,11 @@ export function checkinDigest(f: CheckinFacts): string {
   const r1 = (n: number | null | undefined) => (n == null ? "n/a" : n.toFixed(1));
   const lines = [
     `${f.kind === "wrap" ? "Weekly wrap-up" : "Mid-week check"} for the week of ${d(f.week)} (counted up to ${d(f.upTo)}${f.finished ? ", week finished" : ", week still going"}).`,
-    `Planned sessions: ${f.planned}; done so far: ${f.done}${f.partly ? ` (${f.partly} of them only partly, but counted as done)` : ""}.`,
+    `Planned sessions: ${f.planned}; done so far: ${f.done}; missed: ${f.missed.length}; still to do: ${f.toCome.length}${f.partly ? ` (${f.partly} of them only partly, but counted as done)` : ""}.`,
     f.missed.length ? `Missed: ${f.missed.map((s) => `${d(s.day)} ${s.kind} "${s.title}"`).join("; ")}.` : "Missed: none.",
-    f.toCome.length ? `Still to come this week: ${f.toCome.map((s) => `${d(s.day)} ${s.kind} "${s.title}"`).join("; ")}.` : "",
+    f.toCome.length
+      ? `Still to come this week (NOT missed, he will do these, including any on today ${d(f.upTo)}): ${f.toCome.map((s) => `${d(s.day)} ${s.kind} "${s.title}"`).join("; ")}.`
+      : "",
     `Running: ${f.runKm.toFixed(1)} km in ${f.runs} runs${f.planKm ? ` (plan for the whole week ${f.planKm.toFixed(1)} km)` : ""}; last week ${f.lastWeekKm.toFixed(1)} km.${f.longestRun ? ` Longest: ${f.longestRun.km.toFixed(1)} km "${f.longestRun.name}" on ${d(f.longestRun.day)}.` : ""}`,
     `Lifting: ${f.lifts} sessions logged, ${f.sets} working sets, ${f.liftedKg.toLocaleString("en-GB")} kg lifted in total. Other workouts (WODs etc.): ${f.other}.`,
     f.bests.length ? `New bests: ${f.bests.map((b) => `${b.lift} ${b.weight}×${b.reps} (est. max ${b.e1rm} kg)`).join("; ")}.` : "",
@@ -154,7 +156,7 @@ export function checkinDigest(f: CheckinFacts): string {
 
 // ---------- The coach's note, written once per check-in per day ----------
 
-const noteKey = (kind: CheckinKind, week: string, day: string) => `checkin_note:${kind}:${week}:${day}`;
+const noteKey = (kind: CheckinKind, week: string, day: string) => `checkin_note:v2:${kind}:${week}:${day}`;
 
 export async function getCheckinNote(kind: CheckinKind, week: string, day = today()): Promise<string | null> {
   return getSetting(noteKey(kind, week, day));
