@@ -134,11 +134,14 @@ export default function WhoopChart({
           <p className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
             {label(d.day, { weekday: "long", day: "numeric", month: "short" })}
           </p>
-          <div className="mt-1.5 grid grid-cols-4 gap-2 text-sm">
+          {/* Calories are the whole day's burn: only shown on the Strain and Calories views, so they aren't read as calories burned asleep. */}
+          <div className={`mt-1.5 grid ${metric === "strain" || metric === "calories" ? "grid-cols-4" : "grid-cols-3"} gap-2 text-sm`}>
             <Stat name="Recovery" value={d.recovery != null ? `${Math.round(d.recovery)}%` : "–"} color={d.recovery != null ? zoneColor(d.recovery) : undefined} />
             <Stat name="Sleep" value={d.sleep != null ? duration(d.sleep) : "–"} />
             <Stat name="Strain" value={d.strain != null ? d.strain.toFixed(1) : "–"} color="#38bdf8" />
-            <Stat name="Calories" value={d.kcal != null ? Math.round(d.kcal).toLocaleString("en-GB") : "–"} color="#fb923c" />
+            {(metric === "strain" || metric === "calories") && (
+              <Stat name="Calories" value={d.kcal != null ? Math.round(d.kcal).toLocaleString("en-GB") : "–"} color="#fb923c" />
+            )}
           </div>
           {(metric === "recovery" || metric === "hrv" || metric === "rhr") && (
             <div className="mt-2 grid grid-cols-4 gap-2 border-t border-white/5 pt-2.5 text-sm">
