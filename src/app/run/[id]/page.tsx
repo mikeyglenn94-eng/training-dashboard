@@ -126,8 +126,7 @@ function Breakdown({ parts }: { parts: Part[] }) {
   };
   return (
     <section className="card">
-      <h2 className="label mb-1">The workout</h2>
-      <p className="mb-2 text-xs text-zinc-500">Split the way the plan is written, not by the watch&apos;s laps.</p>
+      <h2 className="label mb-2">The workout</h2>
       <ul className="divide-y divide-white/5">
         {parts.map((x, i) => {
           const off = x.pace != null && x.target ? (x.pace < x.target.lo ? x.pace - x.target.lo : x.pace > x.target.hi ? x.pace - x.target.hi : 0) : null;
