@@ -7,9 +7,10 @@ import { sql } from "@/lib/db";
 import { activitiesBetween, plannedBetween, withWods } from "@/lib/data";
 import { scheduleBack } from "@/lib/back";
 import { duration, label, today } from "@/lib/dates";
-import { compareLaps, diffColor, plannedKm, secToPace, targetPaces } from "@/lib/running";
+import { plannedKm, secToPace } from "@/lib/running";
+import { isStructured, parsePlanParts, splitRun, type Part } from "@/lib/workout";
 import { km, sportToKind, type Kind } from "@/lib/sports";
-import { activityCalories, activityLaps, syncIfStale } from "@/lib/strava";
+import { activityCalories, activityStream, syncIfStale } from "@/lib/strava";
 import { whoopWorkout } from "@/lib/whoop";
 import HrZones from "@/components/HrZones";
 import { uid } from "@/lib/user";
@@ -36,7 +37,8 @@ export default async function RunPage({ params, searchParams }: PageProps<"/run/
   await syncUpTo(() => syncIfStale());
   const rows = await sql("SELECT * FROM activities WHERE day = $1 AND user_id = $2 ORDER BY start_epoch", [p.day, await uid()]);
   const runs = rows.filter((r) => sportToKind(r.sport) === p.kind);
-  const targets = targetPaces(`${p.title}\n${p.notes}`);
+  const planParts = parsePlanParts(String(p.notes));
+  const structured = isStructured(planParts);
   const planKm = plannedKm(p.title, p.notes);
   const lines = String(p.notes).split("\n").map((l) => l.trim()).filter(Boolean);
 
@@ -44,8 +46,10 @@ export default async function RunPage({ params, searchParams }: PageProps<"/run/
   const details = await Promise.all(
     runs.map(async (r) => {
       const whoopId = dayActs.get(`s${r.id}`)?.whoopId;
-      const [laps, kcal, whoop] = await Promise.all([activityLaps(r.id), activityCalories(r.id), whoopId ? whoopWorkout(whoopId) : null]);
-      return { r, laps, kcal, whoop, ...compareLaps(laps, targets) };
+      const [stream, kcal, whoop] = await Promise.all([structured ? activityStream(r.id) : null, activityCalories(r.id), whoopId ? whoopWorkout(whoopId) : null]);
+      // Only the run that holds the workout gets split (a short jog to the gym on the same day doesn't).
+      const parts = stream && r.distance_m >= 1500 ? splitRun(planParts, stream) : [];
+      return { r, parts, kcal, whoop };
     }),
   );
 
@@ -74,7 +78,7 @@ export default async function RunPage({ params, searchParams }: PageProps<"/run/
           <p className="mt-1 text-sm text-zinc-500">When this run reaches Strava it shows up here with your paces.</p>
         </section>
       ) : (
-        details.map(({ r, laps, kcal, whoop, groups, lapTargets }) => {
+        details.map(({ r, parts, kcal, whoop }) => {
           const avg = r.distance_m ? r.moving_s / (r.distance_m / 1000) : 0;
           const distDiff = planKm ? r.distance_m / 1000 - planKm : null;
           return (
@@ -92,61 +96,9 @@ export default async function RunPage({ params, searchParams }: PageProps<"/run/
                 </div>
               </section>
 
+              {parts.length > 0 && <Breakdown parts={parts} />}
+
               {whoop && <HrZones zones={whoop.zones} />}
-
-              {groups.length > 0 && (
-                <section className="card">
-                  <h2 className="label mb-2">Pace vs target</h2>
-                  <ul className="divide-y divide-white/5">
-                    {groups.map((g) => (
-                      <li key={g.target} className="flex items-center justify-between py-2">
-                        <span>
-                          <span className="font-medium">Target {secToPace(g.target)}/km</span>
-                          <span className="block text-xs text-zinc-500">{g.laps} {g.laps === 1 ? "lap" : "laps"}</span>
-                        </span>
-                        <span className="text-right">
-                          <span className={`text-lg font-bold tabular-nums ${diffColor(g.diff)}`}>{secToPace(g.avg)}</span>
-                          <span className="block text-xs text-zinc-400">
-                            {Math.abs(g.diff) < 1 ? "spot on" : `${Math.round(Math.abs(g.diff))}s ${g.diff > 0 ? "slow" : "fast"}`}
-                          </span>
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
-
-              {laps.length > 1 && (
-                <section className="card">
-                  <h2 className="label mb-2">Laps</h2>
-                  <div className="grid grid-cols-[2rem_1fr_1fr_1fr] gap-y-1.5 text-sm tabular-nums">
-                    <span className="text-zinc-500">#</span>
-                    <span className="text-zinc-500">Dist</span>
-                    <span className="text-zinc-500">Pace</span>
-                    <span className="text-right text-zinc-500">{targets.length ? "vs target" : "Time"}</span>
-                    {laps.map((l, i) => {
-                      const pace = l.distance_m ? l.moving_s / (l.distance_m / 1000) : 0;
-                      const t = lapTargets[i];
-                      return (
-                        <div key={i} className="contents">
-                          <span className="text-zinc-500">{i + 1}</span>
-                          <span>{l.distance_m >= 1000 ? `${(l.distance_m / 1000).toFixed(2)} km` : `${Math.round(l.distance_m)} m`}</span>
-                          <span className={t ? diffColor(pace - t) : ""}>{pace ? secToPace(pace) : "-"}</span>
-                          <span className="text-right text-zinc-400">
-                            {t ? `${pace - t >= 0 ? "+" : "-"}${Math.round(Math.abs(pace - t))}s @ ${secToPace(t)}` : duration(l.moving_s)}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                  {targets.length > 0 && (
-                    <p className="mt-3 text-xs text-zinc-500">Each lap is matched to the nearest target pace. Green within 5s, amber within 12s.</p>
-                  )}
-                </section>
-              )}
-              {laps.length <= 1 && targets.length > 0 && (
-                <p className="px-1 text-sm text-zinc-500">No laps on this run, so only the average pace can be compared. Laps come from your watch (auto lap or a workout).</p>
-              )}
             </div>
           );
         })
@@ -164,3 +116,56 @@ function Fig({ label, value, sub }: { label: string; value: string; sub?: string
     </div>
   );
 }
+
+/** The run split the way the plan is written: warm-up, each working part, cool-down. */
+function Breakdown({ parts }: { parts: Part[] }) {
+  const work = parts.filter((x) => x.type === "work");
+  const workAvg = (k: "pace" | "hr") => {
+    const v = work.map((x) => x[k]).filter((x): x is number => x != null);
+    return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+  };
+  return (
+    <section className="card">
+      <h2 className="label mb-1">The workout</h2>
+      <p className="mb-2 text-xs text-zinc-500">Split the way the plan is written, not by the watch&apos;s laps.</p>
+      <ul className="divide-y divide-white/5">
+        {parts.map((x, i) => {
+          const off = x.pace != null && x.target ? (x.pace < x.target.lo ? x.pace - x.target.lo : x.pace > x.target.hi ? x.pace - x.target.hi : 0) : null;
+          const tone = off == null ? "" : Math.abs(off) <= 5 ? "text-lime-400" : Math.abs(off) <= 12 ? "text-amber-400" : "text-rose-400";
+          return (
+            <li key={i} className="flex items-center justify-between gap-3 py-2.5">
+              <span className="min-w-0">
+                <span className={`block font-medium ${x.type === "work" ? "text-zinc-100" : "text-zinc-400"}`}>{x.label}</span>
+                <span className="block text-xs text-zinc-500">
+                  {x.distance_m >= 1000 ? `${(x.distance_m / 1000).toFixed(2)} km` : `${Math.round(x.distance_m)} m`} · {clockTime(x.seconds)}
+                  {x.target ? ` · target ${secToPace(x.target.lo)}${x.target.hi !== x.target.lo ? `-${secToPace(x.target.hi)}` : ""}/km` : ""}
+                </span>
+              </span>
+              <span className="shrink-0 text-right tabular-nums">
+                <span className={`block text-lg font-bold ${tone}`}>{x.pace != null ? `${secToPace(x.pace)}/km` : "-"}</span>
+                <span className="block text-xs text-zinc-400">{x.hr != null ? `${Math.round(x.hr)} bpm` : "no HR"}</span>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      {work.length > 1 && (
+        <p className="mt-2 border-t border-white/5 pt-2 text-sm text-zinc-300">
+          Working parts average <span className="font-semibold tabular-nums">{workAvg("pace") != null ? `${secToPace(workAvg("pace")!)}/km` : "-"}</span>
+          {workAvg("hr") != null && (
+            <>
+              {" "}at <span className="font-semibold tabular-nums">{Math.round(workAvg("hr")!)} bpm</span>
+            </>
+          )}
+          .
+        </p>
+      )}
+      <p className="mt-2 text-xs text-zinc-500">Green within 5s of the target, amber within 12s.</p>
+    </section>
+  );
+}
+
+const clockTime = (secs: number) => {
+  const s = Math.round(secs);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};

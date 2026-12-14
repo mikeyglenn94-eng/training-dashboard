@@ -98,7 +98,8 @@ export async function syncStrava(): Promise<number> {
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
          ON CONFLICT (id) DO UPDATE SET sport=EXCLUDED.sport, name=EXCLUDED.name, day=EXCLUDED.day,
            start_epoch=EXCLUDED.start_epoch, distance_m=EXCLUDED.distance_m, moving_s=EXCLUDED.moving_s,
-           elevation_m=EXCLUDED.elevation_m, avg_hr=EXCLUDED.avg_hr
+           elevation_m=EXCLUDED.elevation_m, avg_hr=EXCLUDED.avg_hr,
+           stream = CASE WHEN activities.distance_m = EXCLUDED.distance_m THEN activities.stream END
          WHERE activities.user_id = EXCLUDED.user_id`,
         [
           a.id,
@@ -174,6 +175,39 @@ export async function activityCalories(id: string | number): Promise<number | nu
     return kcal || null;
   } catch (e) {
     console.error(e);
+    return null;
+  }
+}
+
+/**
+ * The run second by second (time, distance, heart rate) for the plan breakdown on the run page.
+ * Fetched from Strava once and kept. Null when Strava has none.
+ */
+export async function activityStream(id: string | number): Promise<{ t: number[]; d: number[]; hr: (number | null)[] } | null> {
+  const me = await uid();
+  const [row] = await sql("SELECT stream FROM activities WHERE id = $1 AND user_id = $2", [id, me]);
+  if (!row) return null;
+  if (row.stream) {
+    const s = typeof row.stream === "string" ? JSON.parse(row.stream) : row.stream;
+    return s?.t?.length ? s : null;
+  }
+  if (!(await stravaConnected())) return null;
+  try {
+    const token = await accessToken();
+    const res = await fetch(`${API}/activities/${id}/streams?keys=time,distance,heartrate&key_by_type=true`, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+    if (!res.ok) throw new Error(`Strava streams error ${res.status}`);
+    const j = (await res.json()) as Record<string, { data?: number[] }>;
+    const t = j.time?.data ?? [];
+    const d = j.distance?.data ?? [];
+    const hr = j.heartrate?.data ?? [];
+    const stream = t.length && d.length === t.length ? { t, d: d.map((x) => Math.round(x * 10) / 10), hr: hr.length === t.length ? hr : t.map(() => null) } : { t: [], d: [], hr: [] };
+    await sql("UPDATE activities SET stream = $1 WHERE id = $2 AND user_id = $3", [stream, id, me]);
+    return stream.t.length ? stream : null;
+  } catch (e) {
+    console.error("[strava stream]", e);
     return null;
   }
 }
