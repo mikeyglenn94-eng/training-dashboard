@@ -9,8 +9,8 @@ const d = (day: string) => label(day, { weekday: "short", day: "numeric" });
 const hm = (h: number) => `${Math.floor(h)}h ${String(Math.round((h % 1) * 60)).padStart(2, "0")}m`;
 
 /** Home's mid-week check (Wed/Thu) or weekly wrap-up (Sun/Mon): the coach's note, the week in numbers, what's missed and what's next. */
-export default function CheckinCard({ f, note }: { f: CheckinFacts; note: string | null }) {
-  const now = today();
+export default function CheckinCard({ f, note, day, past }: { f: CheckinFacts; note: string | null; day?: string; past?: boolean }) {
+  const now = day ?? today();
   const title = f.kind === "mid" ? "Mid-week check" : f.finished ? "Last week" : "Your week";
   const kmDiff = f.runKm - f.lastWeekKm;
   const rec = f.whoop?.recovery;
@@ -23,7 +23,7 @@ export default function CheckinCard({ f, note }: { f: CheckinFacts; note: string
           {title} <span className="text-sm font-normal text-zinc-400">{label(f.week, { day: "numeric", month: "short" })} – {label(addDays(f.week, 6), { day: "numeric", month: "short" })}</span>
         </h2>
 
-        <CheckinNote initial={note} kind={f.kind} week={f.week} />
+        <CheckinNote initial={note} kind={f.kind} week={f.week} past={past} />
 
         <div className="grid grid-cols-2 gap-2">
           <Stat name="Sessions" value={`${f.done} of ${f.planned}`} sub={[f.missed.length ? `${f.missed.length} missed` : f.done ? "none missed" : "", f.toCome.length ? `${f.toCome.length} to do` : "", f.partly ? `${f.partly} partly` : ""].filter(Boolean).join(" · ")} warn={f.missed.length > 0} />

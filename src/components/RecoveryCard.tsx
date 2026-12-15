@@ -12,12 +12,14 @@ const ZONE = {
 /** Top of Home: three rings for today, sleep %, recovery % and strain so far (out of 21). Each opens its trend. */
 export default function RecoveryCard({
   days,
+  day = today(),
   connected,
 }: {
   days: WhoopDay[];
+  day?: string;
   connected: boolean;
 }) {
-  const t = days.find((d) => d.day === today());
+  const t = days.find((d) => d.day === day);
   const z = ZONE[recoveryZone(t?.recovery ?? null)];
   return (
     <section className="mb-4">
@@ -49,7 +51,7 @@ export default function RecoveryCard({
           value={t?.strain != null ? t.strain.toFixed(1) : null}
           fraction={t?.strain != null ? t.strain / 21 : 0}
           color="#38bdf8"
-          sub={t?.strain != null ? "so far today" : ""}
+          sub={t?.strain != null ? (day === today() ? "so far today" : "that day") : ""}
         />
       </div>
     </section>

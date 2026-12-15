@@ -4,7 +4,7 @@ import Shell from "@/components/Shell";
 import ActivityRow from "@/components/ActivityRow";
 import SheetTile from "@/components/SheetTile";
 import { activitiesBetween, completion, plannedBetween, withWods, type Activity, type Planned } from "@/lib/data";
-import { TZ, addDays, addMonths, diffDays, duration, label, monthStart, today, weekStart } from "@/lib/dates";
+import { TZ, addDays, addMonths, diffDays, duration, isDay, label, monthStart, today, weekStart } from "@/lib/dates";
 import { kindInfo, km } from "@/lib/sports";
 import { stravaConnected, syncIfStale } from "@/lib/strava";
 import Dismissable from "@/components/checkin/Dismissable";
@@ -39,7 +39,11 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   await syncUpTo(() => Promise.all([syncIfStale(), syncWhoopIfStale()]));
   const sp = await searchParams;
   const range: Range = sp.range === "month" ? "month" : "week";
-  const day = today();
+  // ?date=YYYY-MM-DD shows Home as it was at the end of a past day (‹ › next to the greeting).
+  const real = today();
+  const past = isDay(sp.date) && sp.date < real ? sp.date : null;
+  const day = past ?? real;
+  const dateQ = past ? `date=${past}` : "";
 
   // This period, and the whole of the one before it for comparison.
   const start = range === "week" ? weekStart(day) : monthStart(day);
@@ -58,7 +62,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
     whoopConnected(),
     whoopDays(addDays(day, -13)),
   ]);
-  const acts = withWods(synced, planned, day);
+  const acts = withWods(past ? synced.filter((a) => a.day <= day) : synced, planned, day);
   // ?checkin=mid or ?checkin=wrap shows one on any day (this week's, or last week's wrap-up before Sunday).
   const forced = sp.checkin === "mid" ? { kind: "mid" as const, week: weekStart(day) } : sp.checkin === "wrap" ? checkinFor(day)?.kind === "wrap" ? checkinFor(day) : { kind: "wrap" as const, week: addDays(weekStart(day), -7) } : null;
   const check = forced ?? checkinFor(day);
@@ -75,7 +79,8 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const target = targetSetting ? (Number(targetSetting) * periodDays) / 7 : planKm;
   const targetFrom = targetSetting ? (range === "week" ? "your target" : "your weekly target × weeks") : "planned";
 
-  const homeHref = range === "week" ? "/" : "/?range=month";
+  const withDate = (href: string) => (dateQ ? `${href}${href.includes("?") ? "&" : "?"}${dateQ}` : href);
+  const homeHref = withDate(range === "week" ? "/" : "/?range=month");
   const remaining = current
     .map((p) => ({ p, c: completion(p, periodActs) }))
     // Partly done on a past day counts as done, so it drops off; today's can still be finished.
@@ -129,16 +134,28 @@ export default async function Home({ searchParams }: PageProps<"/">) {
 
   const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hour12: false, timeZone: TZ }).format(new Date()));
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  const rangeQ = range === "month" ? "range=month" : "";
+  const dayHref = (d: string) => `/?${[rangeQ, d < real ? `date=${d}` : ""].filter(Boolean).join("&")}`.replace(/\?$/, "");
   const thisName = range === "week" ? "this week" : "this month";
 
   return (
-    <Shell help="home" title={greeting} subtitle={label(day, { weekday: "long", day: "numeric", month: "long" })}>
+    <Shell
+      help="home"
+      title={greeting}
+      subtitle={label(day, { weekday: "long", day: "numeric", month: "long" })}
+      action={
+        <div className="flex items-center pb-1 text-lg">
+          <Link href={dayHref(addDays(day, -1))} replace aria-label="Previous day" className="rounded-lg px-2.5 py-1 text-zinc-400 active:bg-white/10">‹</Link>
+          {past && <Link href={dayHref(addDays(day, 1))} replace aria-label="Next day" className="rounded-lg px-2.5 py-1 text-zinc-400 active:bg-white/10">›</Link>}
+        </div>
+      }
+    >
       {/* Without WHOOP the rings would always be empty, so they only show once it's connected. */}
-      {whoopOn && <RecoveryCard days={recovery} connected />}
+      {whoopOn && <RecoveryCard days={recovery} day={day} connected />}
       {/* Nothing planned or done that week (e.g. a brand-new account): no check-in. */}
-      {checkFacts && (checkFacts.planned > 0 || checkFacts.runs > 0 || checkFacts.lifts > 0 || checkFacts.other > 0) && <CheckinCard f={checkFacts} note={checkNote} />}
+      {checkFacts && (checkFacts.planned > 0 || checkFacts.runs > 0 || checkFacts.lifts > 0 || checkFacts.other > 0) && <CheckinCard f={checkFacts} note={checkNote} day={day} past={!!past} />}
 
-      {(!connected || !whoopOn) && (
+      {!past && (!connected || !whoopOn) && (
         <Dismissable id={`connect-apps:${connected ? 1 : 0}${whoopOn ? 1 : 0}`} label="Hide this">
           <Link href="/settings#apps" className="card mb-4 block border-lime-400/20 pr-10">
             <span className="block font-semibold text-lime-300">{!connected && !whoopOn ? "Connect Strava or WHOOP (optional)" : !connected ? "Connect Strava (optional)" : "Connect WHOOP (optional)"}</span>
@@ -155,7 +172,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
         {(["week", "month"] as const).map((r) => (
           <Link
             key={r}
-            href={r === "week" ? "/" : "/?range=month"}
+            href={withDate(r === "week" ? "/" : "/?range=month")}
             replace
             className={`rounded-lg py-2 text-center ${range === r ? "bg-zinc-700 text-zinc-50" : "text-zinc-400"}`}
           >
