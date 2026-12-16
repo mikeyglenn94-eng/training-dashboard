@@ -1,4 +1,5 @@
 import { syncUpTo } from "@/lib/background";
+import SyncRefresh from "@/components/SyncRefresh";
 import Link from "@/components/AppLink";
 import { notFound } from "next/navigation";
 import Shell from "@/components/Shell";
@@ -15,7 +16,7 @@ export const metadata = { title: "Workout" };
 export default async function WorkoutPage({ params, searchParams }: PageProps<"/workout/[id]">) {
   const { id } = await params;
   const sp = await searchParams;
-  await syncUpTo(() => syncWhoopIfStale());
+  const syncing = await syncUpTo(() => syncWhoopIfStale());
   const w = await whoopWorkout(decodeURIComponent(id));
   if (!w) notFound();
 
@@ -38,6 +39,7 @@ export default async function WorkoutPage({ params, searchParams }: PageProps<"/
       subtitle={`${label(w.day, { weekday: "long", day: "numeric", month: "short" })} · ${time}`}
       action={<Link href={back} className="pb-1 text-sm text-zinc-400">Back</Link>}
     >
+      {syncing && <SyncRefresh />}
       <section className="card mb-3">
         <div className="grid grid-cols-3 gap-y-4 text-center">
           <Stat value={w.strain != null ? w.strain.toFixed(1) : "–"} name="Strain" color="#38bdf8" />

@@ -1,4 +1,5 @@
 import { syncUpTo } from "@/lib/background";
+import SyncRefresh from "@/components/SyncRefresh";
 import Link from "@/components/AppLink";
 import { notFound, redirect } from "next/navigation";
 import Shell from "@/components/Shell";
@@ -34,7 +35,7 @@ export default async function RunPage({ params, searchParams }: PageProps<"/run/
     if (w?.whoopId) redirect(`/workout/${encodeURIComponent(w.whoopId)}?back=${encodeURIComponent(back)}`);
   }
 
-  await syncUpTo(() => syncIfStale());
+  const syncing = await syncUpTo(() => syncIfStale());
   const rows = await sql("SELECT * FROM activities WHERE day = $1 AND user_id = $2 ORDER BY start_epoch", [p.day, await uid()]);
   const runs = rows.filter((r) => sportToKind(r.sport) === p.kind);
   const planParts = parsePlanParts(String(p.notes));
@@ -60,6 +61,7 @@ export default async function RunPage({ params, searchParams }: PageProps<"/run/
       subtitle={label(p.day, { weekday: "long", day: "numeric", month: "short" })}
       action={<Link href={back} className="pb-1 text-sm text-zinc-400">Back</Link>}
     >
+      {syncing && <SyncRefresh />}
       <section className="card mb-3">
         <div className="mb-2 flex items-center justify-between">
           <h2 className="label">Plan</h2>

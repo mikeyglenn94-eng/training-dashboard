@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import postgres from "postgres";
 import { uid } from "./user";
 
@@ -162,15 +163,25 @@ async function connect(): Promise<Query> {
   if (url) {
     const pg = postgres(url, { ssl: "require", max: 1, prepare: false });
     q = async (t, p = []) => (await pg.unsafe(t, p as never[])) as unknown as Row[];
-    for (const stmt of SCHEMA.split(";").map((s) => s.trim()).filter(Boolean)) await q(stmt);
   } else {
     // Local development only: an in-process Postgres stored in ./.localdb
     const { PGlite } = await import("@electric-sql/pglite");
     const db = new PGlite("./.localdb");
-    await db.exec(SCHEMA);
     q = async (t, p = []) => (await db.query(t, p)).rows as Row[];
   }
-  await bootstrapOwner(q);
+  // The schema is run statement by statement (65 round trips), which made every cold start
+  // slow. Run it only when SCHEMA has changed since it was last applied.
+  const version = createHash("sha256").update(SCHEMA).digest("hex").slice(0, 16);
+  const applied = await q("SELECT version FROM schema_version WHERE id = 1").catch(() => []);
+  if (applied[0]?.version !== version) {
+    for (const stmt of SCHEMA.split(";").map((s) => s.trim()).filter(Boolean)) await q(stmt);
+    await bootstrapOwner(q);
+    await q("CREATE TABLE IF NOT EXISTS schema_version (id INTEGER PRIMARY KEY, version TEXT NOT NULL)");
+    await q(
+      "INSERT INTO schema_version (id, version) VALUES (1, $1) ON CONFLICT (id) DO UPDATE SET version = EXCLUDED.version",
+      [version],
+    );
+  }
   return q;
 }
 
@@ -214,4 +225,15 @@ export async function setSettingOf(userId: number, key: string, value: string) {
     "INSERT INTO settings (user_id, key, value) VALUES ($1, $2, $3) ON CONFLICT (user_id, key) DO UPDATE SET value = EXCLUDED.value",
     [userId, key, value],
   );
+}
+
+/** Take a named lock for up to `seconds` (a crashed holder's lock runs out). False if someone has it. */
+export async function claimLock(key: string, seconds: number): Promise<boolean> {
+  const now = Date.now();
+  const rows = await sql(
+    `INSERT INTO settings (user_id, key, value) VALUES ($4, $1, $2) ON CONFLICT (user_id, key) DO UPDATE SET value = EXCLUDED.value
+     WHERE settings.value::bigint < $3 RETURNING key`,
+    [key, String(now), String(now - seconds * 1000), await uid()],
+  );
+  return rows.length > 0;
 }

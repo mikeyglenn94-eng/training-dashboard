@@ -1,4 +1,4 @@
-import { getSetting, setSetting, sql } from "./db";
+import { claimLock, deleteSetting, getSetting, setSetting, sql } from "./db";
 import { isOwner, uid } from "./user";
 import { addDays, today } from "./dates";
 
@@ -128,7 +128,14 @@ export async function syncIfStale(minutes = 15) {
     if (!(await stravaConnected())) return;
     const last = Number((await getSetting("strava_last_sync")) ?? 0);
     if (Date.now() - last < minutes * 60_000) return;
-    await syncStrava();
+    // One sync at a time: a page that refreshes itself while a sync is still running
+    // (see SyncRefresh) mustn't start a second one.
+    if (!(await claimLock("strava_sync_lock", 120))) return;
+    try {
+      await syncStrava();
+    } finally {
+      await deleteSetting("strava_sync_lock");
+    }
   } catch (e) {
     console.error("Strava sync failed", e);
   }

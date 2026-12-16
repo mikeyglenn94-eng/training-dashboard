@@ -7,7 +7,7 @@
  * Stored one row per day in `whoop_days`. A day is the morning you woke up: that night's sleep, the
  * recovery WHOOP gave that morning, and the strain of the day that followed.
  */
-import { deleteSetting, getSetting, setSetting, sql } from "./db";
+import { claimLock, deleteSetting, getSetting, setSetting, sql } from "./db";
 import { isOwner, uid } from "./user";
 import { addDays, today } from "./dates";
 import type { Activity } from "./data";
@@ -430,16 +430,6 @@ export async function syncWhoop(): Promise<number> {
   return days.length;
 }
 
-/** Take a named lock for up to `seconds` (a crashed holder's lock runs out). False if someone has it. */
-async function claimLock(key: string, seconds: number): Promise<boolean> {
-  const now = Date.now();
-  const rows = await sql(
-    `INSERT INTO settings (user_id, key, value) VALUES ($4, $1, $2) ON CONFLICT (user_id, key) DO UPDATE SET value = EXCLUDED.value
-     WHERE settings.value::bigint < $3 RETURNING key`,
-    [key, String(now), String(now - seconds * 1000), await uid()],
-  );
-  return rows.length > 0;
-}
 
 /** Sync if connected and the last sync was more than `minutes` ago. Never throws. */
 export async function syncWhoopIfStale(minutes = 30) {

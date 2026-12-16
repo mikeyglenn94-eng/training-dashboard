@@ -1,4 +1,5 @@
 import { syncUpTo } from "@/lib/background";
+import SyncRefresh from "@/components/SyncRefresh";
 import Link from "@/components/AppLink";
 import Shell from "@/components/Shell";
 import ActivityRow from "@/components/ActivityRow";
@@ -36,7 +37,7 @@ function totals(acts: Activity[], planned: Planned[], from: string, upTo: string
 }
 
 export default async function Home({ searchParams }: PageProps<"/">) {
-  await syncUpTo(() => Promise.all([syncIfStale(), syncWhoopIfStale()]));
+  const syncing = await syncUpTo(() => Promise.all([syncIfStale(), syncWhoopIfStale()]));
   const sp = await searchParams;
   const range: Range = sp.range === "month" ? "month" : "week";
   // ?date=YYYY-MM-DD shows Home as it was at the end of a past day (‹ › next to the greeting).
@@ -150,6 +151,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
         </div>
       }
     >
+      {syncing && <SyncRefresh />}
       {/* Without WHOOP the rings would always be empty, so they only show once it's connected. */}
       {whoopOn && <RecoveryCard days={recovery} day={day} connected />}
       {/* Nothing planned or done that week (e.g. a brand-new account): no check-in. */}

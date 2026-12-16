@@ -1,4 +1,5 @@
 import { syncUpTo } from "@/lib/background";
+import SyncRefresh from "@/components/SyncRefresh";
 import Link from "@/components/AppLink";
 import WhoopChart, { type DayDetail } from "./WhoopChart";
 import { activitiesBetween } from "@/lib/data";
@@ -12,7 +13,7 @@ import SleepStages from "./SleepStages";
 export default async function WhoopTrend({ metric, period: periodId, back }: { metric: WhoopMetric; period?: string; back: number }) {
   const m = WHOOP_METRICS[metric];
   const period = PERIODS.find((p) => p.id === periodId) ?? PERIODS[1];
-  await syncUpTo(() => syncWhoopIfStale());
+  const syncing = await syncUpTo(() => syncWhoopIfStale());
   const now = today();
   const { start, end } = periodDates(period, back, now);
   const prev = periodDates(period, back + 1, now);
@@ -75,6 +76,7 @@ export default async function WhoopTrend({ metric, period: periodId, back }: { m
 
   return (
     <>
+      {syncing && <SyncRefresh />}
       <section className="mb-4 flex items-start justify-between gap-3">
         <div>
           <p className="label">Average</p>
