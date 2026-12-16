@@ -219,10 +219,10 @@ export default async function Settings({ searchParams }: PageProps<"/settings">)
       <section className="card mt-4 space-y-3">
         <h2 className="label">Weekly running target</h2>
         <p className="text-sm text-zinc-400">
-          Leave empty to use the distance from your planned runs each week.
+          Your target each week is your planned runs added up. This is only used for weeks with no planned distances, like after the last week your coach has written.
         </p>
         <form action={saveRunTarget} className="flex gap-2">
-          <input name="km" inputMode="decimal" defaultValue={target ?? ""} placeholder="From my plan" className="input" />
+          <input name="km" inputMode="decimal" defaultValue={target ?? ""} placeholder="None" className="input" />
           <span className="self-center text-zinc-400">km</span>
           <button className="btn-primary px-5">Save</button>
         </form>

@@ -77,9 +77,26 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const current = planned.filter((p) => p.day >= start);
   const periodActs = acts.filter((a) => a.day >= start && a.day <= end);
 
-  const planKm = current.filter((p) => p.kind === "run").reduce((t, p) => t + (plannedKm(p.title, p.notes) ?? 0), 0);
-  const target = targetSetting ? (Number(targetSetting) * periodDays) / 7 : planKm;
-  const targetFrom = targetSetting ? (range === "week" ? "your target" : "your weekly target × weeks") : "planned";
+  // The target is the planned runs added up, week by week. A week with no planned distances
+  // (e.g. past the two weeks the coach has written) uses the weekly target from Settings.
+  const weekly = targetSetting ? Number(targetSetting) : 0;
+  let target = 0;
+  let fromPlan = false;
+  let fromSetting = false;
+  for (let s = start; s <= end; s = addDays(weekStart(s), 7)) {
+    const e = [addDays(weekStart(s), 6), end].sort()[0];
+    const planKm = current
+      .filter((p) => p.kind === "run" && p.day >= s && p.day <= e)
+      .reduce((t, p) => t + (plannedKm(p.title, p.notes) ?? 0), 0);
+    if (planKm > 0) {
+      target += planKm;
+      fromPlan = true;
+    } else if (weekly > 0) {
+      target += (weekly * (diffDays(s, e) + 1)) / 7;
+      fromSetting = true;
+    }
+  }
+  const targetFrom = fromPlan && fromSetting ? "planned runs + your weekly target" : fromPlan ? "planned runs" : "your weekly target";
 
   const withDate = (href: string) => (dateQ ? `${href}${href.includes("?") ? "&" : "?"}${dateQ}` : href);
   const homeHref = withDate(range === "week" ? "/" : "/?range=month");

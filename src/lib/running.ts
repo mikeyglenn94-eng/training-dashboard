@@ -18,13 +18,46 @@ export function targetPaces(text: string): number[] {
   return [...out].sort((a, b) => a - b);
 }
 
-/** Planned distance from the title, else the biggest "Nkm" in the details. */
+/**
+ * Distances written in one piece of text, in km. Understands "8km", "14k", "700m", "6-8k" (the
+ * middle, 7) and "10 x 400m" (4). Paces ("4:20/km", "4:20-4:30min/km") and speeds ("11.4 km/h")
+ * are not distances. `about` marks one written as "about/approx./~ 7km".
+ */
+function distances(text: string): { km: number; about: boolean }[] {
+  const clean = text
+    .replace(/\d+(?:\.\d+)?\s*km\s*\/\s*h/gi, " ")
+    .replace(/\d{1,2}:\d{2}(?:\s*[-–]\s*\d{1,2}:\d{2})?(?:\s*min)?\s*(?:\/|per\s*)\s*km/gi, " ")
+    .replace(/\d{1,2}:\d{2}/g, " ");
+  const out: { km: number; about: boolean }[] = [];
+  const re = /(about|approx\.?|approximately|~)?\s*(?:(\d+)\s*[x×]\s*)?(\d+(?:\.\d+)?)(?:\s*[-–]\s*(\d+(?:\.\d+)?))?\s*(km|k|m)\b/gi;
+  for (const m of clean.matchAll(re)) {
+    const times = m[2] ? Number(m[2]) : 1;
+    const each = m[4] ? (Number(m[3]) + Number(m[4])) / 2 : Number(m[3]);
+    const km = (m[5].toLowerCase() === "m" ? each / 1000 : each) * times;
+    if (km > 0 && km < 200) out.push({ km, about: !!m[1] });
+  }
+  return out;
+}
+
+const round = (km: number) => Math.round(km * 10) / 10;
+
+/**
+ * The planned distance of a run, in km, or null if the plan doesn't say.
+ * 1. The title, if it has one ("Easy 8km", "Easy 6-8k", "... (about 7km)").
+ * 2. A total written in the details ("approx. 10k total volume").
+ * 3. Otherwise the details added up, line by line ("2k warm up / 6k @ 4:20 / 2k warm down" = 10).
+ */
 export function plannedKm(title: string, notes: string): number | null {
-  const pick = (t: string) => {
-    const all = [...t.matchAll(/(\d+(?:\.\d+)?)\s*km\b/gi)].map((m) => Number(m[1]));
-    return all.length ? Math.max(...all) : null;
-  };
-  return pick(title) ?? pick(notes);
+  const inTitle = distances(title);
+  if (inTitle.length) {
+    const about = inTitle.find((d) => d.about);
+    return round(about ? about.km : inTitle.reduce((t, d) => t + d.km, 0));
+  }
+  const lines = notes.split(/\n/);
+  const total = lines.filter((l) => /\btotal\b/i.test(l)).flatMap(distances);
+  if (total.length) return round(Math.max(...total.map((d) => d.km)));
+  const sum = lines.flatMap(distances).reduce((t, d) => t + d.km, 0);
+  return sum > 0 ? round(sum) : null;
 }
 
 export type PaceGroup = { target: number; laps: number; avg: number; diff: number };
