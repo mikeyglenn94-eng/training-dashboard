@@ -1,5 +1,6 @@
 import { syncUpTo } from "@/lib/background";
 import SyncRefresh from "@/components/SyncRefresh";
+import RefreshButton from "@/components/RefreshButton";
 import Link from "@/components/AppLink";
 import Shell from "@/components/Shell";
 import ActivityRow from "@/components/ActivityRow";
@@ -146,6 +147,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
       subtitle={label(day, { weekday: "long", day: "numeric", month: "long" })}
       action={
         <div className="flex items-center pb-1 text-lg">
+          {!past && (connected || whoopOn) && <RefreshButton />}
           <Link href={dayHref(addDays(day, -1))} replace aria-label="Previous day" className="rounded-lg px-2.5 py-1 text-zinc-400 active:bg-white/10">‹</Link>
           {past && <Link href={dayHref(addDays(day, 1))} replace aria-label="Next day" className="rounded-lg px-2.5 py-1 text-zinc-400 active:bg-white/10">›</Link>}
         </div>

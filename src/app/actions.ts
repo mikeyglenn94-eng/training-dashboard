@@ -318,6 +318,14 @@ export async function disconnectWhoopAction() {
   revalidatePath("/", "layout");
 }
 
+/** The refresh button on Home: check Strava and WHOOP now, whatever the time since the last check. */
+export async function refreshData() {
+  const { syncIfStale } = await import("@/lib/strava");
+  const { syncWhoopIfStale } = await import("@/lib/whoop");
+  await Promise.all([syncIfStale(0), syncWhoopIfStale(0)]);
+  revalidatePath("/", "layout");
+}
+
 export async function syncWhoopNow() {
   const { syncWhoop } = await import("@/lib/whoop");
   try {
