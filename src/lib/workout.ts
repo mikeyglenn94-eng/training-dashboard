@@ -18,14 +18,14 @@ export type PlanPart =
   | { type: "warm" | "cool"; len: Len; target: Range }
   | { type: "work"; len: Len; target: Range; rest: number; label: string };
 
-export type Part = {
+export type Split = { distance_m: number; seconds: number; pace: number | null; hr: number | null };
+
+export type Part = Split & {
   label: string;
   type: "warm" | "work" | "cool";
-  distance_m: number;
-  seconds: number;
-  pace: number | null; // seconds per km
-  hr: number | null;
   target: Range;
+  /** Each km of any part 2 km / 10 min or longer (warm-up and cool-down too), the last one partial. */
+  splits?: Split[];
 };
 
 const num = (s: string) => Number(s.replace(",", "."));
@@ -95,9 +95,12 @@ export function parsePlanParts(text: string): PlanPart[] {
   return out;
 }
 
-/** Worth breaking down: anything with reps, or a warm-up/cool-down around the main part. */
+/** A part long enough to want both its overall pace and each km: 2 km or more, or 10 minutes or more. */
+const isLong = (len: Len) => (len.kind === "dist" ? len.m >= 2000 : len.s >= 600);
+
+/** Worth breaking down: anything with reps, a warm-up/cool-down around the main part, or one long block (for its km). */
 export function isStructured(parts: PlanPart[]) {
-  return parts.length >= 2 && parts.some((p) => p.type !== "work" || parts.filter((q) => q.type === "work").length > 1);
+  return (parts.length >= 2 && parts.some((p) => p.type !== "work" || parts.filter((q) => q.type === "work").length > 1)) || parts.some((p) => p.type === "work" && isLong(p.len));
 }
 
 // ---------- splitting the stream ----------
@@ -135,6 +138,25 @@ function endOf(s: Stream, i: number, len: Len) {
   return len.kind === "dist" ? firstAtOrAfter(s.d, i, s.d[i] + len.m) : firstAtOrAfter(s.t, i, s.t[i] + len.s);
 }
 
+/** Long blocks (planned or as run) get each km as well as the overall. */
+const wantsSplits = (len: Len, st: Split) => isLong(len) || st.distance_m >= 2000 || st.seconds >= 600;
+
+/** Each whole km from i to j, then what's left if it's 200 m or more. */
+function kmSplits(s: Stream, i: number, j: number): Split[] {
+  const out: Split[] = [];
+  let a = i;
+  while (a < j) {
+    const b = firstAtOrAfter(s.d, a, s.d[a] + 1000);
+    if (b < 0 || b >= j) {
+      if (s.d[j] - s.d[a] >= 200) out.push(stats(s, a, j));
+      break;
+    }
+    out.push(stats(s, a, b));
+    a = b;
+  }
+  return out;
+}
+
 export function splitRun(parts: PlanPart[], s: Stream): Part[] {
   const n = s.t.length;
   if (n < 10 || !parts.length) return [];
@@ -148,7 +170,8 @@ export function splitRun(parts: PlanPart[], s: Stream): Part[] {
   if (warm) {
     const j = endOf(s, 0, warm.len);
     if (j > 0) {
-      out.push({ label: `Warm-up · ${lenLabel(warm.len)}`, type: "warm", target: warm.target, ...stats(s, 0, j) });
+      const st = stats(s, 0, j);
+      out.push({ label: `Warm-up · ${lenLabel(warm.len)}`, type: "warm", target: warm.target, ...st, splits: wantsSplits(warm.len, st) ? kmSplits(s, 0, j) : undefined });
       cursor = j;
     }
   }
@@ -158,9 +181,17 @@ export function splitRun(parts: PlanPart[], s: Stream): Part[] {
     if (cool.len.kind === "dist") while (i > cursor && s.d[n - 1] - s.d[i] < cool.len.m) i--;
     else while (i > cursor && s.t[n - 1] - s.t[i] < cool.len.s) i--;
     if (i > cursor) {
-      coolPart = { label: `Cool-down · ${lenLabel(cool.len)}`, type: "cool", target: cool.target, ...stats(s, i, n - 1) };
+      const st = stats(s, i, n - 1);
+      coolPart = { label: `Cool-down · ${lenLabel(cool.len)}`, type: "cool", target: cool.target, ...st, splits: wantsSplits(cool.len, st) ? kmSplits(s, i, n - 1) : undefined };
       end = i;
     }
+  }
+
+  const work = parts.filter((p) => p.type === "work");
+  // One block and nothing around it ("8km at 5:15/km"): the whole run is that block.
+  if (work.length === 1 && !warm && !cool) {
+    const st = stats(s, 0, n - 1);
+    return [{ label: work[0].label, type: "work", target: work[0].target, ...st, splits: wantsSplits(work[0].len, st) ? kmSplits(s, 0, n - 1) : undefined }];
   }
 
   let first = true;
@@ -183,8 +214,23 @@ export function splitRun(parts: PlanPart[], s: Stream): Part[] {
         bestEnd = j;
       }
     }
-    if (best < 0) break; // the run ended before this part: show what was done
-    out.push({ label: p.label, type: "work", target: p.target, ...stats(s, best, bestEnd) });
+    let short = false;
+    if (best < 0) {
+      // No full-length stretch left. A plan that adds up to the whole run (2k + 6k + 2k on a 10.00 km
+      // run) leaves the middle a few metres short once the warm-up and cool-down are taken off, so the
+      // rest of the run is the part. A long block is never dropped: what was run of it shows, marked
+      // cut short. A short rep that wasn't run (the session ended early) is left off.
+      const left = p.len.kind === "dist" ? s.d[end] - s.d[cursor] : s.t[end] - s.t[cursor];
+      const want = p.len.kind === "dist" ? p.len.m : p.len.s;
+      const ranEnough = left >= want * 0.85;
+      if (end <= cursor || (!ranEnough && !(isLong(p.len) && s.d[end] - s.d[cursor] >= 200))) break;
+      short = !ranEnough;
+      best = cursor;
+      bestEnd = end;
+    }
+    const st = stats(s, best, bestEnd);
+    out.push({ label: short ? `${p.label} · cut short` : p.label, type: "work", target: p.target, ...st, splits: wantsSplits(p.len, st) ? kmSplits(s, best, bestEnd) : undefined });
+    if (short) break;
     cursor = bestEnd;
     first = false;
   }

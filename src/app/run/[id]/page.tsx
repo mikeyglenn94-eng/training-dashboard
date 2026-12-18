@@ -131,10 +131,10 @@ function Breakdown({ parts }: { parts: Part[] }) {
       <h2 className="label mb-2">The workout</h2>
       <ul className="divide-y divide-white/5">
         {parts.map((x, i) => {
-          const off = x.pace != null && x.target ? (x.pace < x.target.lo ? x.pace - x.target.lo : x.pace > x.target.hi ? x.pace - x.target.hi : 0) : null;
-          const tone = off == null ? "" : Math.abs(off) <= 5 ? "text-lime-400" : Math.abs(off) <= 12 ? "text-amber-400" : "text-rose-400";
+          const tone = toneOf(x.pace, x.target);
           return (
-            <li key={i} className="flex items-center justify-between gap-3 py-2.5">
+            <li key={i} className="py-2.5">
+              <div className="flex items-center justify-between gap-3">
               <span className="min-w-0">
                 <span className={`block font-medium ${x.type === "work" ? "text-zinc-100" : "text-zinc-400"}`}>{x.label}</span>
                 <span className="block text-xs text-zinc-500">
@@ -146,6 +146,20 @@ function Breakdown({ parts }: { parts: Part[] }) {
                 <span className={`block text-lg font-bold ${tone}`}>{x.pace != null ? `${secToPace(x.pace)}/km` : "-"}</span>
                 <span className="block text-xs text-zinc-400">{x.hr != null ? `${Math.round(x.hr)} bpm` : "no HR"}</span>
               </span>
+              </div>
+              {x.splits && x.splits.length > 1 && (
+                <ul className="mt-2 space-y-1 rounded-xl bg-white/5 px-3 py-2 text-sm tabular-nums">
+                  {x.splits.map((k, n) => (
+                    <li key={n} className="flex items-center justify-between gap-3">
+                      <span className="text-zinc-400">{k.distance_m >= 950 ? `Km ${n + 1}` : `Last ${Math.round(k.distance_m)} m`}</span>
+                      <span className="flex items-baseline gap-3">
+                        <span className={`font-semibold ${toneOf(k.pace, x.target)}`}>{k.pace != null ? `${secToPace(k.pace)}/km` : "-"}</span>
+                        <span className="w-16 text-right text-xs text-zinc-400">{k.hr != null ? `${Math.round(k.hr)} bpm` : ""}</span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </li>
           );
         })}
@@ -164,6 +178,13 @@ function Breakdown({ parts }: { parts: Part[] }) {
       <p className="mt-2 text-xs text-zinc-500">Green within 5s of the target, amber within 12s.</p>
     </section>
   );
+}
+
+/** Green within 5s of the target pace, amber within 12s, red beyond. */
+function toneOf(pace: number | null, target: Part["target"]) {
+  if (pace == null || !target) return "";
+  const off = pace < target.lo ? pace - target.lo : pace > target.hi ? pace - target.hi : 0;
+  return Math.abs(off) <= 5 ? "text-lime-400" : Math.abs(off) <= 12 ? "text-amber-400" : "text-rose-400";
 }
 
 const clockTime = (secs: number) => {
