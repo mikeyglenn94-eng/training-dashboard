@@ -30,6 +30,10 @@ export type Part = Split & {
 
 const num = (s: string) => Number(s.replace(",", "."));
 
+// "2k WU", "2k WD", "2k CD" as well as written out.
+const WARM = /warm[\s-]*up|\bWU\b/i;
+const COOL = /cool[\s-]*down|warm[\s-]*down|\bWD\b|\bCD\b/i;
+
 function lenOf(line: string): Len | null {
   // Not the "15" of a pace like 5:15min/km, nor a speed like 11.4 km/h.
   const dist = /(?<![:\d.,])(\d+(?:[.,]\d+)?)\s*(km|k|m)\b(?!\s*\/)/i.exec(line);
@@ -51,12 +55,12 @@ function paceRange(line: string): Range {
   return { lo: Math.min(a, b), hi: Math.max(a, b) };
 }
 
-/** Seconds of rest written on a line: "(90 sec off)", "60s rest between reps", "75-90 sec off" (the larger). */
+/** Seconds of rest written on a line: "(90 sec off)", "60s rest between reps", "75-90 sec off" (the larger), "(90\" off)", "(2' rest)". */
 function restOf(line: string): number {
-  const m = /(\d+(?:[.,]\d+)?)(?:\s*[-–]\s*(\d+(?:[.,]\d+)?))?\s*(s|secs?|seconds?|mins?|minutes?)\s*(?:of\s+)?(off|rest|recovery|jog|walk)/i.exec(line);
+  const m = /(\d+(?:[.,]\d+)?)(?:\s*[-–]\s*(\d+(?:[.,]\d+)?))?\s*(s|secs?|seconds?|mins?|minutes?|"|''|”|'|’)\s*(?:of\s+)?(off|rest|recovery|jog|walk)/i.exec(line);
   if (!m) return 0;
   const v = num(m[2] ?? m[1]);
-  return /^m/i.test(m[3]) ? v * 60 : v;
+  return /^(m|'|’)$|^m/i.test(m[3]) ? v * 60 : v;
 }
 
 const lenLabel = (l: Len) =>
@@ -70,16 +74,17 @@ export function parsePlanParts(text: string): PlanPart[] {
     // Notes like "(approx. 10k total volume)" aren't part of the workout.
     if (!line || /^\(.*\)$/.test(line) || /\b(approx|total|volume|in total)\b/i.test(line)) continue;
     const reps = /(\d{1,2})\s*[x×]\s*(\d+(?:[.,]\d+)?\s*(?:km|k|m|mins?|minutes?|secs?|seconds?|s)\b)/i.exec(line);
-    const isRestLine = /\b(rest|off|recovery)\b/i.test(line) && !reps && !/warm|cool/i.test(line) && !paceRange(line);
+    const isRestLine = /\b(rest|off|recovery)\b/i.test(line) && !reps && !WARM.test(line) && !COOL.test(line) && !paceRange(line);
     if (isRestLine) {
       const r = restOf(line) || (lenOf(line)?.kind === "time" ? (lenOf(line) as { s: number }).s : 0);
       const last = out[out.length - 1];
       if (last?.type === "work") last.rest += r;
       continue;
     }
-    if (/warm[\s-]*up/i.test(line) || /cool[\s-]*down|warm[\s-]*down/i.test(line)) {
+    const isCool = COOL.test(line);
+    if (isCool || WARM.test(line)) {
       const len = lenOf(line);
-      if (len) out.push({ type: /cool|down/i.test(line) ? "cool" : "warm", len, target: paceRange(line) });
+      if (len) out.push({ type: isCool ? "cool" : "warm", len, target: paceRange(line) });
       continue;
     }
     if (reps) {
@@ -157,16 +162,24 @@ function kmSplits(s: Stream, i: number, j: number): Split[] {
   return out;
 }
 
-export function splitRun(parts: PlanPart[], s: Stream): Part[] {
-  const n = s.t.length;
+export function splitRun(parts: PlanPart[], raw: Stream): Part[] {
+  const n = raw.t.length;
   if (n < 10 || !parts.length) return [];
+  // Strava's time is elapsed time: a watch pause would land in whatever part it falls in. The clock
+  // here only moves between samples where the runner is moving (0.5 m/s or more).
+  const t = [raw.t[0]];
+  for (let k = 1; k < n; k++) {
+    const dt = raw.t[k] - raw.t[k - 1];
+    t.push(t[k - 1] + (dt > 0 && (raw.d[k] - raw.d[k - 1]) / dt >= 0.5 ? dt : 0));
+  }
+  const s: Stream = { ...raw, t };
   const out: Part[] = [];
   let cursor = 0;
-  let end = n - 1;
+  let end = n - 1; // reps are looked for before this
+  let hardEnd = n - 1; // where the cool-down starts if it's the full planned length
 
   const warm = parts.find((p) => p.type === "warm");
   const cool = [...parts].reverse().find((p) => p.type === "cool");
-  let coolPart: Part | null = null;
   if (warm) {
     const j = endOf(s, 0, warm.len);
     if (j > 0) {
@@ -175,16 +188,17 @@ export function splitRun(parts: PlanPart[], s: Stream): Part[] {
       cursor = j;
     }
   }
-  if (cool) {
-    // Last N km / minutes of the run.
+  // Where the last N km / minutes of the run start (`share` of N: the cool-down actually run is often
+  // a little shorter than planned, so reps may run into the last quarter of it).
+  const lastStart = (len: Len, share: number) => {
     let i = n - 1;
-    if (cool.len.kind === "dist") while (i > cursor && s.d[n - 1] - s.d[i] < cool.len.m) i--;
-    else while (i > cursor && s.t[n - 1] - s.t[i] < cool.len.s) i--;
-    if (i > cursor) {
-      const st = stats(s, i, n - 1);
-      coolPart = { label: `Cool-down · ${lenLabel(cool.len)}`, type: "cool", target: cool.target, ...st, splits: wantsSplits(cool.len, st) ? kmSplits(s, i, n - 1) : undefined };
-      end = i;
-    }
+    if (len.kind === "dist") while (i > cursor && s.d[n - 1] - s.d[i] < len.m * share) i--;
+    else while (i > cursor && s.t[n - 1] - s.t[i] < len.s * share) i--;
+    return i;
+  };
+  if (cool) {
+    hardEnd = lastStart(cool.len, 1);
+    end = lastStart(cool.len, 0.75);
   }
 
   const work = parts.filter((p) => p.type === "work");
@@ -199,11 +213,11 @@ export function splitRun(parts: PlanPart[], s: Stream): Part[] {
     if (p.type !== "work") continue;
     // Look for the fastest stretch of this length starting a little after the last one.
     const slack = Math.max(p.rest * 2, 90) + (first ? 180 : 0);
-    const lastStart = firstAtOrAfter(s.t, cursor, s.t[cursor] + slack);
+    const latest = firstAtOrAfter(s.t, cursor, s.t[cursor] + slack);
     let best = -1;
     let bestEnd = -1;
     let bestSpeed = -1;
-    for (let i = cursor; i <= (lastStart < 0 ? end : Math.min(lastStart, end)); i++) {
+    for (let i = cursor; i <= (latest < 0 ? end : Math.min(latest, end)); i++) {
       const j = endOf(s, i, p.len);
       if (j < 0 || j > end) break;
       const dt = s.t[j] - s.t[i];
@@ -220,20 +234,30 @@ export function splitRun(parts: PlanPart[], s: Stream): Part[] {
       // run) leaves the middle a few metres short once the warm-up and cool-down are taken off, so the
       // rest of the run is the part. A long block is never dropped: what was run of it shows, marked
       // cut short. A short rep that wasn't run (the session ended early) is left off.
-      const left = p.len.kind === "dist" ? s.d[end] - s.d[cursor] : s.t[end] - s.t[cursor];
+      // Up to where a full-length cool-down would start, so the cool-down isn't eaten.
+      const stop = Math.max(hardEnd, cursor);
+      const left = p.len.kind === "dist" ? s.d[stop] - s.d[cursor] : s.t[stop] - s.t[cursor];
       const want = p.len.kind === "dist" ? p.len.m : p.len.s;
       const ranEnough = left >= want * 0.85;
-      if (end <= cursor || (!ranEnough && !(isLong(p.len) && s.d[end] - s.d[cursor] >= 200))) break;
+      if (stop <= cursor || (!ranEnough && !(isLong(p.len) && s.d[stop] - s.d[cursor] >= 200))) break;
       short = !ranEnough;
       best = cursor;
-      bestEnd = end;
+      bestEnd = stop;
     }
     const st = stats(s, best, bestEnd);
     out.push({ label: short ? `${p.label} · cut short` : p.label, type: "work", target: p.target, ...st, splits: wantsSplits(p.len, st) ? kmSplits(s, best, bestEnd) : undefined });
-    if (short) break;
     cursor = bestEnd;
+    if (short) break;
     first = false;
   }
-  if (coolPart) out.push(coolPart);
+  if (cool) {
+    // Everything after the last rep (or the last N km if the reps weren't all found).
+    const placed = out.filter((x) => x.type === "work").length === work.length;
+    const i = placed ? cursor : Math.max(hardEnd, cursor);
+    if (i < n - 1 && s.d[n - 1] - s.d[i] > 50) {
+      const st = stats(s, i, n - 1);
+      out.push({ label: `Cool-down · ${lenLabel(cool.len)}`, type: "cool", target: cool.target, ...st, splits: wantsSplits(cool.len, st) ? kmSplits(s, i, n - 1) : undefined });
+    }
+  }
   return out;
 }
