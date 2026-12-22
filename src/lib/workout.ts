@@ -16,7 +16,7 @@ type Range = { lo: number; hi: number } | null;
 
 export type PlanPart =
   | { type: "warm" | "cool"; len: Len; target: Range }
-  | { type: "work"; len: Len; target: Range; rest: number; label: string };
+  | { type: "work"; len: Len; target: Range; rest: number; label: string; rep?: boolean };
 
 export type Split = { distance_m: number; seconds: number; pace: number | null; hr: number | null };
 
@@ -26,6 +26,8 @@ export type Part = Split & {
   target: Range;
   /** Each km of any part 2 km / 10 min or longer (warm-up and cool-down too), the last one partial. */
   splits?: Split[];
+  /** A slow or stopped stretch of 20 s or more inside a working part: it may have swallowed a rest. */
+  slowPatch?: boolean;
 };
 
 const num = (s: string) => Number(s.replace(",", "."));
@@ -91,13 +93,55 @@ export function parsePlanParts(text: string): PlanPart[] {
       const len = lenOf(reps[2]);
       if (!len) continue;
       const n = Math.min(Number(reps[1]), 30);
-      for (let i = 1; i <= n; i++) out.push({ type: "work", len, target: paceRange(line), rest: restOf(line), label: `Rep ${i} of ${n} · ${lenLabel(len)}` });
+      for (let i = 1; i <= n; i++) out.push({ type: "work", len, target: paceRange(line), rest: restOf(line), label: `Rep ${i} of ${n} · ${lenLabel(len)}`, rep: true });
       continue;
     }
     const len = lenOf(line);
     if (len) out.push({ type: "work", len, target: paceRange(line), rest: restOf(line), label: lenLabel(len) });
   }
+  // Sessions with reps always start with a warm-up and end with a cool-down. When they aren't named
+  // ("2k easy" / "2k"), a plain first or last line with no target pace is taken as one.
+  const work = out.filter((p) => p.type === "work");
+  if (work.some((p) => p.rep) && work.length >= 2) {
+    const plain = (p: PlanPart | undefined) => p?.type === "work" && !p.rep && !p.target;
+    if (!out.some((p) => p.type === "warm") && plain(out[0])) out[0] = { type: "warm", len: out[0].len, target: null };
+    const last = out.length - 1;
+    if (!out.some((p) => p.type === "cool") && last > 0 && plain(out[last])) out[last] = { type: "cool", len: out[last].len, target: null };
+  }
   return out;
+}
+
+/**
+ * Things that suggest the breakdown is off, in plain words, shown under it on the run page so a
+ * wrong split is never shown as if it were right.
+ */
+export function checkBreakdown(plan: PlanPart[], parts: Part[]): string[] {
+  const out: string[] = [];
+  const planWork = plan.filter((p) => p.type === "work");
+  const work = parts.filter((p) => p.type === "work");
+  const reps = planWork.some((p) => p.rep) && planWork.length >= 2;
+  if (reps && !plan.some((p) => p.type === "warm")) out.push("Couldn't tell which line of the plan is the warm-up, so it may be counted as a rep.");
+  if (reps && !plan.some((p) => p.type === "cool")) out.push("Couldn't tell which line of the plan is the cool-down.");
+  if (work.length < planWork.length) out.push(`Found ${work.length} of the ${planWork.length} planned ${planWork.length === 1 ? "parts" : "reps"} in the run.`);
+  const easy = parts.filter((p) => p.type !== "work" && p.pace != null).map((p) => p.pace as number);
+  const easiest = easy.length ? Math.min(...easy) : null;
+  for (const p of work) {
+    if (easiest != null && p.pace != null && p.pace > easiest + 5) out.push(`${p.label} came out slower than the warm-up or cool-down, so it may include some rest.`);
+    else if (p.slowPatch) out.push(`${p.label} has a slow or stopped stretch inside it, so it may include some rest.`);
+  }
+  return out;
+}
+
+/** 20 s or more inside i..j at under 60% of that stretch's average speed. */
+function hasSlowPatch(s: Stream, i: number, j: number): boolean {
+  const avg = (s.d[j] - s.d[i]) / Math.max(s.t[j] - s.t[i], 1);
+  let slow = 0;
+  for (let k = i + 1; k <= j; k++) {
+    const dt = s.t[k] - s.t[k - 1];
+    const raw = s.d[k] - s.d[k - 1];
+    if (dt > 0 && raw / dt < avg * 0.6) slow += dt;
+  }
+  return slow >= 20;
 }
 
 /** A part long enough to want both its overall pace and each km: 2 km or more, or 10 minutes or more. */
@@ -213,19 +257,52 @@ export function splitRun(parts: PlanPart[], raw: Stream): Part[] {
     if (p.type !== "work") continue;
     // Look for the fastest stretch of this length starting a little after the last one.
     const slack = Math.max(p.rest * 2, 90) + (first ? 180 : 0);
-    const latest = firstAtOrAfter(s.t, cursor, s.t[cursor] + slack);
+    // Rests are real time (often standing still, which moving time skips), so the search uses the
+    // clock as it ran: a stretch running across a rest is then slower than the rep itself.
+    const latest = firstAtOrAfter(raw.t, cursor, raw.t[cursor] + slack);
     let best = -1;
     let bestEnd = -1;
     let bestSpeed = -1;
+    // A rep run is never exactly the planned length, and the part before it can end a second into
+    // it, so the search looks for 98% of the length, then stretches the find to the full length if
+    // the run carries on at that speed.
+    const near: Len = p.len.kind === "dist" ? { kind: "dist", m: p.len.m * 0.98 } : { kind: "time", s: p.len.s * 0.98 };
     for (let i = cursor; i <= (latest < 0 ? end : Math.min(latest, end)); i++) {
-      const j = endOf(s, i, p.len);
+      const j = endOf(s, i, near);
       if (j < 0 || j > end) break;
-      const dt = s.t[j] - s.t[i];
+      const dt = raw.t[j] - raw.t[i];
       const speed = dt > 0 ? (s.d[j] - s.d[i]) / dt : 0;
-      if (speed > bestSpeed) {
+      // Clearly faster only (0.05%), so of two equal stretches the earlier one wins.
+      if (speed > bestSpeed * 1.0005) {
         bestSpeed = speed;
         best = i;
         bestEnd = j;
+      }
+    }
+    if (best >= 0) {
+      // The full length: the fastest full-length stretch starting up to ~3% of the length before the
+      // find (so it can grow backwards or forwards), if it's nearly as fast (no rest in it).
+      const back = p.len.kind === "dist" ? p.len.m * 0.03 : p.len.s * 0.03;
+      const along = p.len.kind === "dist" ? s.d : s.t;
+      let from = best;
+      while (from > cursor && along[best] - along[from - 1] <= back) from--;
+      let fullStart = -1;
+      let fullEnd = -1;
+      let fullSpeed = -1;
+      for (let i = from; i <= best; i++) {
+        const j = endOf(s, i, p.len);
+        if (j < 0 || j > end) continue;
+        const dt = raw.t[j] - raw.t[i];
+        const speed = dt > 0 ? (s.d[j] - s.d[i]) / dt : 0;
+        if (speed > fullSpeed * 1.0005) {
+          fullSpeed = speed;
+          fullStart = i;
+          fullEnd = j;
+        }
+      }
+      if (fullStart >= 0 && fullSpeed >= bestSpeed * 0.97) {
+        best = fullStart;
+        bestEnd = fullEnd;
       }
     }
     let short = false;
@@ -245,7 +322,7 @@ export function splitRun(parts: PlanPart[], raw: Stream): Part[] {
       bestEnd = stop;
     }
     const st = stats(s, best, bestEnd);
-    out.push({ label: short ? `${p.label} · cut short` : p.label, type: "work", target: p.target, ...st, splits: wantsSplits(p.len, st) ? kmSplits(s, best, bestEnd) : undefined });
+    out.push({ label: short ? `${p.label} · cut short` : p.label, type: "work", target: p.target, ...st, splits: wantsSplits(p.len, st) ? kmSplits(s, best, bestEnd) : undefined, slowPatch: hasSlowPatch(s, best, bestEnd) || undefined });
     cursor = bestEnd;
     if (short) break;
     first = false;
@@ -253,7 +330,10 @@ export function splitRun(parts: PlanPart[], raw: Stream): Part[] {
   if (cool) {
     // Everything after the last rep (or the last N km if the reps weren't all found).
     const placed = out.filter((x) => x.type === "work").length === work.length;
-    const i = placed ? cursor : Math.max(hardEnd, cursor);
+    // After the last rep's planned rest, if there is one (but never later than a full cool-down's start).
+    const rest = work[work.length - 1]?.rest ?? 0;
+    const afterRest = rest ? Math.min(Math.max(firstAtOrAfter(raw.t, cursor, raw.t[cursor] + rest), cursor), hardEnd) : cursor;
+    const i = placed ? Math.max(afterRest, cursor) : Math.max(hardEnd, cursor);
     if (i < n - 1 && s.d[n - 1] - s.d[i] > 50) {
       const st = stats(s, i, n - 1);
       out.push({ label: `Cool-down · ${lenLabel(cool.len)}`, type: "cool", target: cool.target, ...st, splits: wantsSplits(cool.len, st) ? kmSplits(s, i, n - 1) : undefined });

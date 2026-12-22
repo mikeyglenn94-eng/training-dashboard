@@ -9,7 +9,7 @@ import { activitiesBetween, plannedBetween, withWods } from "@/lib/data";
 import { scheduleBack } from "@/lib/back";
 import { duration, label, today } from "@/lib/dates";
 import { plannedKm, secToPace } from "@/lib/running";
-import { isStructured, parsePlanParts, splitRun, type Part } from "@/lib/workout";
+import { checkBreakdown, isStructured, parsePlanParts, splitRun, type Part } from "@/lib/workout";
 import { km, sportToKind, type Kind } from "@/lib/sports";
 import { activityCalories, activityStream, syncIfStale } from "@/lib/strava";
 import { whoopWorkout } from "@/lib/whoop";
@@ -50,7 +50,7 @@ export default async function RunPage({ params, searchParams }: PageProps<"/run/
       const [stream, kcal, whoop] = await Promise.all([structured ? activityStream(r.id) : null, activityCalories(r.id), whoopId ? whoopWorkout(whoopId) : null]);
       // Only the run that holds the workout gets split (a short jog to the gym on the same day doesn't).
       const parts = stream && r.distance_m >= 1500 ? splitRun(planParts, stream) : [];
-      return { r, parts, kcal, whoop };
+      return { r, parts, warnings: parts.length ? checkBreakdown(planParts, parts) : [], kcal, whoop };
     }),
   );
 
@@ -80,7 +80,7 @@ export default async function RunPage({ params, searchParams }: PageProps<"/run/
           <p className="mt-1 text-sm text-zinc-500">When this run reaches Strava it shows up here with your paces.</p>
         </section>
       ) : (
-        details.map(({ r, parts, kcal, whoop }) => {
+        details.map(({ r, parts, warnings, kcal, whoop }) => {
           const avg = r.distance_m ? r.moving_s / (r.distance_m / 1000) : 0;
           const distDiff = planKm ? r.distance_m / 1000 - planKm : null;
           return (
@@ -98,7 +98,7 @@ export default async function RunPage({ params, searchParams }: PageProps<"/run/
                 </div>
               </section>
 
-              {parts.length > 0 && <Breakdown parts={parts} />}
+              {parts.length > 0 && <Breakdown parts={parts} warnings={warnings} />}
 
               {whoop && <HrZones zones={whoop.zones} />}
             </div>
@@ -120,7 +120,7 @@ function Fig({ label, value, sub }: { label: string; value: string; sub?: string
 }
 
 /** The run split the way the plan is written: warm-up, each working part, cool-down. */
-function Breakdown({ parts }: { parts: Part[] }) {
+function Breakdown({ parts, warnings }: { parts: Part[]; warnings: string[] }) {
   const work = parts.filter((x) => x.type === "work");
   const workAvg = (k: "pace" | "hr") => {
     const v = work.map((x) => x[k]).filter((x): x is number => x != null);
@@ -174,6 +174,13 @@ function Breakdown({ parts }: { parts: Part[] }) {
           )}
           .
         </p>
+      )}
+      {warnings.length > 0 && (
+        <div className="mt-3 rounded-xl bg-amber-400/10 px-3 py-2.5 text-sm text-amber-200">
+          <p className="font-semibold">This breakdown may be off</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-4">{warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
+          <p className="mt-1 text-xs text-amber-200/70">Tell Claude which session it was and it can fix the split.</p>
+        </div>
       )}
       <p className="mt-2 text-xs text-zinc-500">Green within 5s of the target, amber within 12s.</p>
     </section>
