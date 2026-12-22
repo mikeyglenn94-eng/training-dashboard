@@ -15,7 +15,7 @@ export default async function SignupPage({ searchParams }: PageProps<"/signup">)
   const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : "");
   const error = ERRORS[one(sp.error)];
   return (
-    <main className="flex flex-1 flex-col justify-center px-6 py-10">
+    <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center px-6 py-10">
       <h1 className="text-3xl font-bold tracking-tight">Make an account</h1>
       <p className="mt-1 text-zinc-400">Your own training plan, logbook and trends. Strava and WHOOP are optional: you can connect them later in Settings.</p>
       <form action={signup} className="mt-8 space-y-3">

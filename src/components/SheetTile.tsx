@@ -38,10 +38,10 @@ export default function SheetTile({
       </button>
 
       {open && (
-        <div className="fixed inset-0 z-40 flex items-end bg-black/60" onClick={() => setOpen(false)}>
+        <div className="fixed inset-0 z-40 flex items-end bg-black/60 lg:items-center lg:justify-center" onClick={() => setOpen(false)}>
           <div
             onClick={(e) => e.stopPropagation()}
-            className="mx-auto max-h-[75vh] w-full max-w-lg overflow-y-auto rounded-t-3xl border-t border-white/10 bg-zinc-900 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]"
+            className="mx-auto max-h-[75vh] w-full max-w-lg overflow-y-auto rounded-t-3xl border-t border-white/10 bg-zinc-900 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] lg:rounded-3xl lg:border"
           >
             <div className="mb-2 flex items-center justify-between">
               <h2 className="text-lg font-semibold">{title}</h2>

@@ -7,6 +7,8 @@ import { addDays, addMonths, diffDays, isDay, label, monthStart, today, weekStar
 import { duration } from "@/lib/dates";
 import { km } from "@/lib/sports";
 import { syncIfStale } from "@/lib/strava";
+import Link from "@/components/AppLink";
+import { blockLabel } from "@/lib/planner";
 
 export const metadata = { title: "Schedule" };
 
@@ -47,7 +49,7 @@ export default async function Schedule({ searchParams }: PageProps<"/schedule">)
   const week = Array.from({ length: 7 }, (_, i) => addDays(weekStart(date), i));
   const from = days[0] < week[0] ? days[0] : week[0];
   const to = days[days.length - 1] > week[6] ? days[days.length - 1] : week[6];
-  const [planned, synced] = await Promise.all([plannedBetween(from, to), activitiesBetween(from, to)]);
+  const [planned, synced, block] = await Promise.all([plannedBetween(from, to), activitiesBetween(from, to), blockLabel(view === "month" ? now : date)]);
   const acts = withWods(synced, planned, now);
 
   const calPlanned: CalPlanned[] = planned.map((p) => ({ ...p, ...completion(p, acts) }));
@@ -62,7 +64,16 @@ export default async function Schedule({ searchParams }: PageProps<"/schedule">)
     }));
 
   return (
-    <Shell help="schedule" title={title} subtitle="Training schedule">
+    <Shell
+      help="schedule"
+      title={title}
+      subtitle={block ?? "Training schedule"}
+      action={
+        <Link href={view === "week" && weekStart(date) > weekStart(now) ? `/plan?week=${weekStart(date)}` : "/plan"} className="pb-1 text-sm font-medium text-lime-400">
+          Plan a week ›
+        </Link>
+      }
+    >
       {syncing && <SyncRefresh />}
       <Calendar
         view={view}

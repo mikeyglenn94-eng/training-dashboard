@@ -24,7 +24,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en-GB" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
-      <body className="mx-auto flex min-h-full w-full max-w-lg flex-col font-sans pt-[env(safe-area-inset-top)]">
+      <body className="mx-auto flex min-h-full w-full max-w-lg flex-col font-sans pt-[env(safe-area-inset-top)] lg:max-w-none">
         {children}
       </body>
     </html>

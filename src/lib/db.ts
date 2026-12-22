@@ -153,6 +153,28 @@ CREATE INDEX IF NOT EXISTS strength_user_day ON strength_sessions(user_id, day);
 CREATE INDEX IF NOT EXISTS planned_user_day ON planned(user_id, day);
 CREATE INDEX IF NOT EXISTS whoop_workouts_user_day ON whoop_workouts(user_id, day);
 CREATE INDEX IF NOT EXISTS body_user_day ON body(user_id, day);
+CREATE TABLE IF NOT EXISTS session_templates (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'strength',
+  weekday INTEGER NOT NULL DEFAULT 0,
+  lift_id TEXT,
+  main_name TEXT NOT NULL DEFAULT '',
+  accessories TEXT NOT NULL DEFAULT '',
+  position INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS session_templates_user ON session_templates(user_id);
+CREATE TABLE IF NOT EXISTS plan_drafts (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  day TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  title TEXT NOT NULL,
+  notes TEXT NOT NULL DEFAULT '',
+  template_id INTEGER
+);
+CREATE INDEX IF NOT EXISTS plan_drafts_user_day ON plan_drafts(user_id, day);
 `;
 
 const g = globalThis as unknown as { __q?: Promise<Query> };

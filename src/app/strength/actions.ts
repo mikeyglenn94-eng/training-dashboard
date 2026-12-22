@@ -57,7 +57,7 @@ export async function moveLift(boardId: number, liftId: string, dir: -1 | 1) {
 
 export async function saveBoardInfo(boardId: number, info: { name: string; startDay: string; weeks: number }) {
   const b = await load(boardId);
-  const weeks = Math.min(Math.max(Math.round(Number(info.weeks) || 6), 1), 12);
+  const weeks = Math.min(Math.max(Math.round(Number(info.weeks) || 6), 1), 16);
   b.name = str(info.name) || b.name;
   if (isDay(info.startDay)) b.startDay = weekStart(info.startDay);
   // Keep the cells in step with the number of weeks.

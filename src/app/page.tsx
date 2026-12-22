@@ -16,6 +16,7 @@ import RecoveryCard from "@/components/RecoveryCard";
 import CheckinCard from "@/components/checkin/CheckinCard";
 import { checkinFacts, checkinFor, getCheckinNote } from "@/lib/checkin";
 import { syncWhoopIfStale, whoopConnected, whoopDays } from "@/lib/whoop";
+import { blockLabel } from "@/lib/planner";
 
 type Range = "week" | "month";
 
@@ -56,13 +57,14 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const prevName = range === "week" ? "last week" : "last month";
 
   const chartStart = range === "week" ? addDays(start, -7 * 7) : addMonths(start, -5);
-  const [synced, planned, connected, targetSetting, whoopOn, recovery] = await Promise.all([
+  const [synced, planned, connected, targetSetting, whoopOn, recovery, block] = await Promise.all([
     activitiesBetween([chartStart, prevStart].sort()[0], end),
     plannedBetween(prevStart, end),
     stravaConnected(),
     getSetting("weekly_km_target"),
     whoopConnected(),
     whoopDays(addDays(day, -13)),
+    blockLabel(day),
   ]);
   const acts = withWods(past ? synced.filter((a) => a.day <= day) : synced, planned, day);
   // ?checkin=mid or ?checkin=wrap shows one on any day (this week's, or last week's wrap-up before Sunday).
@@ -161,7 +163,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
     <Shell
       help="home"
       title={greeting}
-      subtitle={label(day, { weekday: "long", day: "numeric", month: "long" })}
+      subtitle={[label(day, { weekday: "long", day: "numeric", month: "long" }), block].filter(Boolean).join(" · ")}
       action={
         <div className="flex items-center pb-1 text-lg">
           {!past && (connected || whoopOn) && <RefreshButton />}
@@ -171,10 +173,19 @@ export default async function Home({ searchParams }: PageProps<"/">) {
       }
     >
       {syncing && <SyncRefresh />}
+      {/* Phone: one column in this order (order-1 … order-7). Big screen: two columns, the day on the
+          left (rings, check-in, recent) and the week's numbers on the right. */}
+      <div className="flex flex-col lg:grid lg:grid-cols-2 lg:items-start lg:gap-6">
+      <div className="contents lg:block">
+      <div className="order-1">
       {/* Without WHOOP the rings would always be empty, so they only show once it's connected. */}
       {whoopOn && <RecoveryCard days={recovery} day={day} connected />}
+      </div>
+      <div className="order-2">
       {/* Nothing planned or done that week (e.g. a brand-new account): no check-in. */}
       {checkFacts && (checkFacts.planned > 0 || checkFacts.runs > 0 || checkFacts.lifts > 0 || checkFacts.other > 0) && <CheckinCard f={checkFacts} note={checkNote} day={day} past={!!past} />}
+      </div>
+      <div className="order-3">
 
       {!past && (!connected || !whoopOn) && (
         <Dismissable id={`connect-apps:${connected ? 1 : 0}${whoopOn ? 1 : 0}`} label="Hide this">
@@ -189,7 +200,13 @@ export default async function Home({ searchParams }: PageProps<"/">) {
         </Dismissable>
       )}
 
-      <div className="mb-4 grid grid-cols-2 rounded-xl bg-zinc-900 p-1 text-sm font-medium">
+      </div>
+      <div className="order-7">
+        <RecentSessions acts={acts} />
+      </div>
+      </div>
+      <div className="contents lg:block">
+      <div className="order-4 mb-4 grid grid-cols-2 rounded-xl bg-zinc-900 p-1 text-sm font-medium">
         {(["week", "month"] as const).map((r) => (
           <Link
             key={r}
@@ -202,7 +219,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
         ))}
       </div>
 
-      <section className="mb-4 grid grid-cols-2 gap-3">
+      <section className="order-5 mb-4 grid grid-cols-2 gap-3">
         <div className="card col-span-2">
           <div className="flex items-end justify-between">
             <div>
@@ -289,7 +306,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
         </Stat>
       </section>
 
-      <section className="card mb-4">
+      <section className="card order-6 mb-4">
         <h2 className="label mb-4">Km run, last {range === "week" ? "8 weeks" : "6 months"}</h2>
         <div className="flex h-32 items-end gap-2">
           {bars.map((w, i) => (
@@ -306,17 +323,24 @@ export default async function Home({ searchParams }: PageProps<"/">) {
         <p className="mt-2 text-right text-[10px] text-zinc-500">km per {range}</p>
       </section>
 
-      <section className="card">
-        <h2 className="label mb-1">Recent</h2>
-        {acts.length === 0 ? (
-          <p className="py-2 text-zinc-400">No sessions yet.</p>
-        ) : (
-          <div className="divide-y divide-white/5">
-            {acts.slice(0, 8).map((a) => <ActivityRow key={a.id} a={a} />)}
-          </div>
-        )}
-      </section>
+      </div>
+      </div>
     </Shell>
+  );
+}
+
+function RecentSessions({ acts }: { acts: Activity[] }) {
+  return (
+    <section className="card mb-4">
+      <h2 className="label mb-1">Recent</h2>
+      {acts.length === 0 ? (
+        <p className="py-2 text-zinc-400">No sessions yet.</p>
+      ) : (
+        <div className="divide-y divide-white/5">
+          {acts.slice(0, 8).map((a) => <ActivityRow key={a.id} a={a} />)}
+        </div>
+      )}
+    </section>
   );
 }
 

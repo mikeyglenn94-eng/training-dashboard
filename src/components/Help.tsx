@@ -55,6 +55,29 @@ export const HELP = {
       },
     ],
   },
+  plan: {
+    title: "Planning a week",
+    intro: "Turn your block into next week's sessions, around your coach's runs.",
+    parts: [
+      {
+        h: "Each week",
+        items: [
+          "The header shows which week of your block you're planning, e.g. \"Week 4 of 6\".",
+          "Fill lifting from the Block drafts your sessions on their usual days. The main lift gets that week's numbers from the Block tab, and the rest stays the same.",
+          "Drag sessions between days (on a phone, tap one and pick the day). Dashed ones are drafts.",
+          "Tap a draft to change it. Publish puts the drafts on the calendar.",
+        ],
+      },
+      {
+        h: "Keeping on track",
+        items: [
+          "Worth a look flags things like heavy legs on the same day as (or the day before) a hard run, three hard days in a row, no rest day, or a big jump in running km.",
+          "Repeat week (under the block) copies that week and pushes the rest of the block back a week, for when you've been ill or away.",
+          "Your sessions are the sessions drafts come from. The first time, they're made from your last few weeks. Change one and every later week follows.",
+        ],
+      },
+    ],
+  },
   session: {
     title: "Logging a lifting session",
     intro: "Each line of the plan becomes an exercise with set rows. Fill in kg and reps as you go.",

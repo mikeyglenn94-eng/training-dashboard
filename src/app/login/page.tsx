@@ -6,7 +6,7 @@ export const metadata = { title: "Sign in" };
 export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const { error, email } = await searchParams;
   return (
-    <main className="flex flex-1 flex-col justify-center px-6">
+    <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center px-6">
       <h1 className="text-3xl font-bold tracking-tight">Training</h1>
       <p className="mt-1 text-zinc-400">Sign in with your email and password.</p>
       <form action={login} className="mt-8 space-y-3">

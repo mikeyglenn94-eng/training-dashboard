@@ -49,7 +49,7 @@ export default function CoachBubble() {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
-  const [box, setBox] = useState<{ top: number; height: number } | null>(null);
+  const [box, setBox] = useState<{ top: number; height: number; side?: boolean } | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [photos, setPhotos] = useState<Photo[]>([]);
   const picker = useRef<HTMLInputElement>(null);
@@ -75,6 +75,14 @@ export default function CoachBubble() {
     if (!open) return;
     const vv = window.visualViewport;
     const fit = () => {
+      // A big screen: a panel down the right-hand side, the page beside it stays usable.
+      if (window.innerWidth >= 1024) {
+        setBox({ top: 0, height: window.innerHeight, side: true });
+        document.body.style.paddingBottom = "";
+        document.body.style.paddingRight = "420px";
+        return;
+      }
+      document.body.style.paddingRight = "";
       const vh = vv?.height ?? window.innerHeight;
       const full = vh - 48;
       const height = Math.round(expanded ? full : Math.min(full, Math.max(300, window.innerHeight * 0.5)));
@@ -84,12 +92,15 @@ export default function CoachBubble() {
     fit();
     vv?.addEventListener("resize", fit);
     vv?.addEventListener("scroll", fit);
+    window.addEventListener("resize", fit);
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     window.addEventListener("keydown", onKey);
     return () => {
       vv?.removeEventListener("resize", fit);
       vv?.removeEventListener("scroll", fit);
       document.body.style.paddingBottom = "";
+      document.body.style.paddingRight = "";
+      window.removeEventListener("resize", fit);
       window.removeEventListener("keydown", onKey);
     };
   }, [open, expanded]);
@@ -181,8 +192,7 @@ export default function CoachBubble() {
       <button
         onClick={() => setOpen(true)}
         aria-label="Open coach chat"
-        className="fixed right-4 z-30 flex h-12 w-12 items-center justify-center rounded-full bg-lime-400 text-zinc-950 shadow-lg shadow-black/40 active:scale-95"
-        style={{ bottom: "calc(76px + env(safe-area-inset-bottom))" }}
+        className="fixed right-4 bottom-[calc(76px+env(safe-area-inset-bottom))] z-30 flex h-12 w-12 items-center justify-center rounded-full bg-lime-400 text-zinc-950 shadow-lg shadow-black/40 active:scale-95 lg:right-6 lg:bottom-6"
       >
         <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
           <path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-5 4V6a1 1 0 0 1 1-1z" />
@@ -193,7 +203,7 @@ export default function CoachBubble() {
   return (
     <div className="pointer-events-none fixed inset-0 z-50">
       <div
-        className="pointer-events-auto absolute inset-x-0 mx-auto flex max-w-lg flex-col rounded-t-3xl border-t border-white/15 bg-zinc-950 shadow-[0_-12px_40px_rgba(0,0,0,0.6)]"
+        className={`pointer-events-auto absolute flex flex-col bg-zinc-950 ${box?.side ? "right-0 w-[420px] border-l border-white/10 shadow-[-12px_0_40px_rgba(0,0,0,0.5)]" : "inset-x-0 mx-auto max-w-lg rounded-t-3xl border-t border-white/15 shadow-[0_-12px_40px_rgba(0,0,0,0.6)]"}`}
         style={box ? { top: box.top, height: box.height } : { top: "50vh", bottom: 0 }}
       >
         <div className="flex items-center justify-between border-b border-white/5 px-4 py-2.5">
@@ -201,7 +211,7 @@ export default function CoachBubble() {
           <div className="flex items-center gap-3">
             <button
               onClick={() => setExpanded((x) => !x)}
-              className="px-1 text-zinc-400 active:text-zinc-200"
+              className={`px-1 text-zinc-400 active:text-zinc-200 ${box?.side ? "hidden" : ""}`}
               aria-label={expanded ? "Make chat smaller" : "Make chat bigger"}
             >
               <svg viewBox="0 0 24 24" className={`h-5 w-5 transition ${expanded ? "rotate-180" : ""}`} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
