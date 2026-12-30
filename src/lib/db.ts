@@ -206,6 +206,12 @@ CREATE TABLE IF NOT EXISTS session_scores (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS session_scores_user_key ON session_scores(user_id, key);
 CREATE INDEX IF NOT EXISTS session_scores_user_day ON session_scores(user_id, day);
+CREATE TABLE IF NOT EXISTS day_plans (
+  user_id INTEGER NOT NULL,
+  day TEXT NOT NULL,
+  plan JSONB NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS day_plans_user_day ON day_plans(user_id, day);
 `;
 
 const g = globalThis as unknown as { __q?: Promise<Query> };

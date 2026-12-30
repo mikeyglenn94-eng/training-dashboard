@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "@/components/AppLink";
+import ViewSwitch from "@/components/ViewSwitch";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { Status } from "@/lib/data";
@@ -242,25 +243,7 @@ export default function Calendar(props: {
 
   return (
     <div className={selecting || clip ? "pb-16" : ""}>
-      {/* View switch and navigation */}
-      <div className="mb-4 flex items-center gap-2">
-        <div className="flex rounded-xl bg-zinc-900 p-1">
-          {(["day", "week", "month"] as View[]).map((v) => (
-            <Link
-              key={v}
-              href={href(v, date)}
-              className={`rounded-lg px-3 py-1.5 text-sm font-medium capitalize ${view === v ? "bg-zinc-700 text-white" : "text-zinc-400"}`}
-            >
-              {v}
-            </Link>
-          ))}
-        </div>
-        <div className="ml-auto flex items-center gap-1">
-          <Link href={href(view, prev)} className="btn-ghost h-9 w-9 p-0" aria-label="Previous">‹</Link>
-          <Link href={href(view, today)} className="btn-ghost h-9 px-2.5 text-sm">Today</Link>
-          <Link href={href(view, next)} className="btn-ghost h-9 w-9 p-0" aria-label="Next">›</Link>
-        </div>
-      </div>
+      <ViewSwitch view={view} date={date} today={today} prev={prev} next={next} />
 
       <div className="mb-3 flex items-center gap-2">
         {FILTERS.map((f) => (

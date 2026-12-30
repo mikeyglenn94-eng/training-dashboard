@@ -9,6 +9,9 @@ import { km } from "@/lib/sports";
 import { syncIfStale } from "@/lib/strava";
 import Link from "@/components/AppLink";
 import { blockLabel } from "@/lib/planner";
+import ViewSwitch from "@/components/ViewSwitch";
+import WhereWeek from "@/components/WhereWeek";
+import { places, whereBetween } from "@/lib/where";
 
 export const metadata = { title: "Schedule" };
 
@@ -17,6 +20,7 @@ export default async function Schedule({ searchParams }: PageProps<"/schedule">)
   const view: View = sp.view === "day" || sp.view === "month" ? sp.view : "week";
   const now = today();
   const date = isDay(sp.date) ? sp.date : now;
+  if (sp.view === "where") return <Where date={date} now={now} />;
   const syncing = await syncUpTo(() => syncIfStale());
 
   let days: string[];
@@ -87,6 +91,25 @@ export default async function Schedule({ searchParams }: PageProps<"/schedule">)
         planned={calPlanned}
         acts={calActs}
       />
+    </Shell>
+  );
+}
+
+/** The "Where" tab: a week of places, times and classes (`src/lib/where.ts`). */
+async function Where({ date, now }: { date: string; now: string }) {
+  const mon = weekStart(date);
+  const sun = addDays(mon, 6);
+  const [days, known, planned, block] = await Promise.all([whereBetween(mon, sun), places(), plannedBetween(mon, sun), blockLabel(date)]);
+  const sessions: Record<string, string[]> = {};
+  for (const p of planned) (sessions[p.day] ??= []).push(p.title);
+  return (
+    <Shell
+      help="schedule"
+      title={mon === weekStart(now) ? "This week" : `${label(mon, { day: "numeric", month: "short" })} to ${label(sun, { day: "numeric", month: "short" })}`}
+      subtitle={block ?? "Where you'll be"}
+    >
+      <ViewSwitch view="where" date={date} today={now} prev={addDays(mon, -7)} next={addDays(mon, 7)} />
+      <WhereWeek days={days} today={now} places={known} sessions={sessions} />
     </Shell>
   );
 }

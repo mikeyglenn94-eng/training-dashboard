@@ -372,3 +372,13 @@ export async function saveScoreAction(key: string, day: string, kind: string, fi
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !["run", "strength"].includes(kind)) throw new Error("bad session");
   await saveSelf(key, day, kind, fields);
 }
+
+/** "Where" on the Schedule: one date's plan, or the usual plan for that weekday. */
+export async function saveWhereAction(day: string, plan: unknown, scope: "day" | "usual" | "reset") {
+  const { cleanPlan, saveDay, saveUsual } = await import("@/lib/where");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error("bad day");
+  const p = cleanPlan(plan);
+  if (scope === "usual") await saveUsual(day, p);
+  else await saveDay(day, p, scope === "reset");
+  revalidatePath("/schedule");
+}
