@@ -11,6 +11,8 @@ import { parsePlan } from "@/lib/plan";
 import { boardHintsFor } from "@/lib/board";
 import type { Kind } from "@/lib/sports";
 import { uid } from "@/lib/user";
+import ScoreCard from "@/components/ScoreCard";
+import { planScoreNow, scoresFor } from "@/lib/score";
 
 export const metadata = { title: "Session" };
 
@@ -45,6 +47,11 @@ export default async function SessionPage({ params, searchParams }: PageProps<"/
       }
     : undefined;
 
+  const key = `p${p.id}`;
+  const [plan, mine] = logged
+    ? await Promise.all([planScoreNow({ id: p.id, day: p.day, kind: "strength", title: p.title, notes: p.notes }), scoresFor([key])])
+    : [null, {} as Awaited<ReturnType<typeof scoresFor>>];
+
   return (
     <Shell
       help="session"
@@ -67,6 +74,11 @@ export default async function SessionPage({ params, searchParams }: PageProps<"/
         last={last}
         blockPlan={blockPlan}
       />
+      {logged && (
+        <div className="mt-4">
+          <ScoreCard sessionKey={key} day={p.day} kind="strength" initial={mine[key] ?? null} plan={plan} />
+        </div>
+      )}
     </Shell>
   );
 }

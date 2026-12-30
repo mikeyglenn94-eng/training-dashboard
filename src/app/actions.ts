@@ -365,3 +365,10 @@ export async function removeConnectorKey() {
   await deleteSetting("mcp_key");
   revalidatePath("/settings");
 }
+
+/** His own score for a session: 1–5, ate before, a note (only the fields given are changed). */
+export async function saveScoreAction(key: string, day: string, kind: string, fields: { self?: number | null; ateBefore?: boolean | null; note?: string }) {
+  const { saveSelf } = await import("@/lib/score");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !["run", "strength"].includes(kind)) throw new Error("bad session");
+  await saveSelf(key, day, kind, fields);
+}

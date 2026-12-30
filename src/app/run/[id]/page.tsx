@@ -15,6 +15,8 @@ import { activityCalories, activityStream, syncIfStale } from "@/lib/strava";
 import { whoopWorkout } from "@/lib/whoop";
 import HrZones from "@/components/HrZones";
 import { uid } from "@/lib/user";
+import ScoreCard from "@/components/ScoreCard";
+import { planScoreNow, scoresFor } from "@/lib/score";
 
 export const metadata = { title: "Run" };
 
@@ -53,6 +55,12 @@ export default async function RunPage({ params, searchParams }: PageProps<"/run/
       return { r, parts, warnings: parts.length ? checkBreakdown(planParts, parts, r.distance_m) : [], kcal, whoop };
     }),
   );
+
+  const scorable = p.kind === "run" && details.length > 0;
+  const key = `p${p.id}`;
+  const [plan, mine] = scorable
+    ? await Promise.all([planScoreNow({ id: p.id, day: p.day, kind: p.kind, title: p.title, notes: p.notes }), scoresFor([key])])
+    : [null, {} as Awaited<ReturnType<typeof scoresFor>>];
 
   return (
     <Shell
@@ -105,6 +113,7 @@ export default async function RunPage({ params, searchParams }: PageProps<"/run/
           );
         })
       )}
+      {scorable && <ScoreCard sessionKey={key} day={p.day} kind="run" initial={mine[key] ?? null} plan={plan} />}
     </Shell>
   );
 }

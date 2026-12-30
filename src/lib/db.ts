@@ -191,6 +191,21 @@ CREATE TABLE IF NOT EXISTS food (
   sugar_g DOUBLE PRECISION
 );
 CREATE INDEX IF NOT EXISTS food_user_day ON food(user_id, day);
+CREATE TABLE IF NOT EXISTS session_scores (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  key TEXT NOT NULL,
+  day TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  self_score INTEGER,
+  ate_before BOOLEAN,
+  note TEXT NOT NULL DEFAULT '',
+  plan_score DOUBLE PRECISION,
+  plan_reasons JSONB,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS session_scores_user_key ON session_scores(user_id, key);
+CREATE INDEX IF NOT EXISTS session_scores_user_day ON session_scores(user_id, day);
 `;
 
 const g = globalThis as unknown as { __q?: Promise<Query> };

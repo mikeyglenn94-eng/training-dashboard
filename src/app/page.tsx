@@ -20,6 +20,8 @@ import { blockLabel } from "@/lib/planner";
 import { athleteDataReady } from "@/lib/athletedata";
 import { foodDays, syncFoodIfStale, FULL_DAY_KCAL, type FoodDay } from "@/lib/food";
 import { bodySeries, trendOn } from "@/lib/body";
+import { refreshPlanScores, unscored, type ToScore } from "@/lib/score";
+import ScoreCard from "@/components/ScoreCard";
 
 type Range = "week" | "month";
 
@@ -42,7 +44,7 @@ function totals(acts: Activity[], planned: Planned[], from: string, upTo: string
 }
 
 export default async function Home({ searchParams }: PageProps<"/">) {
-  const syncing = await syncUpTo(() => Promise.all([syncIfStale(), syncWhoopIfStale(), syncFoodIfStale()]));
+  const syncing = await syncUpTo(() => Promise.all([syncIfStale(), syncWhoopIfStale(), syncFoodIfStale()]).finally(() => refreshPlanScores()));
   const sp = await searchParams;
   const range: Range = sp.range === "month" ? "month" : "week";
   // ?date=YYYY-MM-DD shows Home as it was at the end of a past day (‹ › next to the greeting).
@@ -72,6 +74,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
     foodOn ? foodDays(prevStart, end) : Promise.resolve([] as FoodDay[]),
     foodOn ? bodySeries() : Promise.resolve([]),
   ]);
+  const toScore = past ? [] : await unscored();
   const acts = withWods(past ? synced.filter((a) => a.day <= day) : synced, planned, day);
   // ?checkin=mid or ?checkin=wrap shows one on any day (this week's, or last week's wrap-up before Sunday).
   const forced = sp.checkin === "mid" ? { kind: "mid" as const, week: weekStart(day) } : sp.checkin === "wrap" ? checkinFor(day)?.kind === "wrap" ? checkinFor(day) : { kind: "wrap" as const, week: addDays(weekStart(day), -7) } : null;
@@ -218,6 +221,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
       <div className="order-2">
       {/* Nothing planned or done that week (e.g. a brand-new account): no check-in. */}
       {checkFacts && (checkFacts.planned > 0 || checkFacts.runs > 0 || checkFacts.lifts > 0 || checkFacts.other > 0) && <CheckinCard f={checkFacts} note={checkNote} day={day} past={!!past} />}
+      {toScore.length > 0 && <ScoreList items={toScore} />}
       </div>
       <div className="order-3">
 
@@ -376,6 +380,30 @@ export default async function Home({ searchParams }: PageProps<"/">) {
       </div>
       </div>
     </Shell>
+  );
+}
+
+function ScoreList({ items }: { items: ToScore[] }) {
+  return (
+    <section className="card mb-4">
+      <h2 className="label mb-1">Score your sessions</h2>
+      <p className="mb-3 text-sm text-zinc-400">How did each one feel? This is what food, sleep and recovery get compared against.</p>
+      <ul className="space-y-4">
+        {items.map((i) => (
+          <li key={i.key}>
+            <div className="mb-2 flex items-baseline justify-between gap-3">
+              {i.href ? (
+                <Link href={`${i.href}?back=/`} className="min-w-0 truncate font-medium">{i.title} <span className="text-zinc-500">›</span></Link>
+              ) : (
+                <span className="min-w-0 truncate font-medium">{i.title}</span>
+              )}
+              <span className="shrink-0 text-xs text-zinc-500">{i.dayLabel}</span>
+            </div>
+            <ScoreCard sessionKey={i.key} day={i.day} kind={i.kind as "run" | "strength"} initial={null} compact />
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
