@@ -322,7 +322,8 @@ export async function disconnectWhoopAction() {
 export async function refreshData() {
   const { syncIfStale } = await import("@/lib/strava");
   const { syncWhoopIfStale } = await import("@/lib/whoop");
-  await Promise.all([syncIfStale(0), syncWhoopIfStale(0)]);
+  const { syncFoodIfStale } = await import("@/lib/food");
+  await Promise.all([syncIfStale(0), syncWhoopIfStale(0), syncFoodIfStale(0).catch((e) => console.error("[food sync]", e))]);
   revalidatePath("/", "layout");
 }
 

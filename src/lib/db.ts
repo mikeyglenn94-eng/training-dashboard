@@ -175,6 +175,22 @@ CREATE TABLE IF NOT EXISTS plan_drafts (
   template_id INTEGER
 );
 CREATE INDEX IF NOT EXISTS plan_drafts_user_day ON plan_drafts(user_id, day);
+CREATE TABLE IF NOT EXISTS food (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  day TEXT NOT NULL,
+  meal TEXT,
+  name TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT '',
+  whole_day BOOLEAN NOT NULL DEFAULT false,
+  kcal DOUBLE PRECISION,
+  protein_g DOUBLE PRECISION,
+  carbs_g DOUBLE PRECISION,
+  fat_g DOUBLE PRECISION,
+  fibre_g DOUBLE PRECISION,
+  sugar_g DOUBLE PRECISION
+);
+CREATE INDEX IF NOT EXISTS food_user_day ON food(user_id, day);
 `;
 
 const g = globalThis as unknown as { __q?: Promise<Query> };

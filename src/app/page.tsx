@@ -17,6 +17,9 @@ import CheckinCard from "@/components/checkin/CheckinCard";
 import { checkinFacts, checkinFor, getCheckinNote } from "@/lib/checkin";
 import { syncWhoopIfStale, whoopConnected, whoopDays } from "@/lib/whoop";
 import { blockLabel } from "@/lib/planner";
+import { athleteDataReady } from "@/lib/athletedata";
+import { foodDays, syncFoodIfStale, FULL_DAY_KCAL, type FoodDay } from "@/lib/food";
+import { bodySeries, trendOn } from "@/lib/body";
 
 type Range = "week" | "month";
 
@@ -39,7 +42,7 @@ function totals(acts: Activity[], planned: Planned[], from: string, upTo: string
 }
 
 export default async function Home({ searchParams }: PageProps<"/">) {
-  const syncing = await syncUpTo(() => Promise.all([syncIfStale(), syncWhoopIfStale()]));
+  const syncing = await syncUpTo(() => Promise.all([syncIfStale(), syncWhoopIfStale(), syncFoodIfStale()]));
   const sp = await searchParams;
   const range: Range = sp.range === "month" ? "month" : "week";
   // ?date=YYYY-MM-DD shows Home as it was at the end of a past day (‹ › next to the greeting).
@@ -57,7 +60,8 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const prevName = range === "week" ? "last week" : "last month";
 
   const chartStart = range === "week" ? addDays(start, -7 * 7) : addMonths(start, -5);
-  const [synced, planned, connected, targetSetting, whoopOn, recovery, block] = await Promise.all([
+  const foodOn = await athleteDataReady();
+  const [synced, planned, connected, targetSetting, whoopOn, recovery, block, food, body] = await Promise.all([
     activitiesBetween([chartStart, prevStart].sort()[0], end),
     plannedBetween(prevStart, end),
     stravaConnected(),
@@ -65,6 +69,8 @@ export default async function Home({ searchParams }: PageProps<"/">) {
     whoopConnected(),
     whoopDays(addDays(day, -13)),
     blockLabel(day),
+    foodOn ? foodDays(prevStart, end) : Promise.resolve([] as FoodDay[]),
+    foodOn ? bodySeries() : Promise.resolve([]),
   ]);
   const acts = withWods(past ? synced.filter((a) => a.day <= day) : synced, planned, day);
   // ?checkin=mid or ?checkin=wrap shows one on any day (this week's, or last week's wrap-up before Sunday).
@@ -152,6 +158,34 @@ export default async function Home({ searchParams }: PageProps<"/">) {
     };
   });
   const maxM = Math.max(...bars.map((w) => w.meters), 1);
+
+  // Food: days logged so far this period (today only counts once it's a whole day), and
+  // protein per kg of bodyweight averaged over the whole logged days.
+  const foodStats = (from: string, upTo: string) => {
+    const days = food.filter((f) => f.day >= from && f.day <= upTo && (f.day < day || f.status === "logged"));
+    const logged = days.filter((f) => f.status === "logged");
+    const perKg = logged
+      .map((f) => {
+        const w = trendOn(body, f.day)?.trend;
+        return w ? f.protein / w : null;
+      })
+      .filter((v): v is number => v != null);
+    const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+    return {
+      days: days.length,
+      logged: logged.length,
+      partly: days.filter((f) => f.status === "partly").length,
+      proteinKg: avg(perKg),
+      protein: avg(logged.map((f) => f.protein)),
+      kcal: avg(logged.map((f) => f.kcal)),
+      carbs: avg(logged.map((f) => f.carbs)),
+    };
+  };
+  const foodNow = foodStats(start, [end, day].sort()[0]);
+  const foodBefore = foodStats(prevStart, prevEnd);
+  const foodList = food.filter((f) => f.day >= start && f.day <= day).reverse();
+  const proteinText = (f: ReturnType<typeof foodStats>) =>
+    f.proteinKg != null ? `${f.proteinKg.toFixed(1)} g/kg` : f.protein != null ? `${Math.round(f.protein)} g` : "–";
 
   const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hour12: false, timeZone: TZ }).format(new Date()));
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
@@ -304,6 +338,22 @@ export default async function Home({ searchParams }: PageProps<"/">) {
         <Stat label="Active days" value={String(now.activeDays)} sub={`of ${periodDays}`}>
           <Prev name={prevName}>{before.activeDays}</Prev>
         </Stat>
+        {foodOn && (
+          <>
+            <SheetTile
+              label="Food logged"
+              value={`${foodNow.logged}/${foodNow.days}`}
+              sub={foodNow.partly ? `days · ${foodNow.partly} partly` : "days"}
+              delta={<Prev name={prevName}>{foodBefore.logged}/{foodBefore.days}</Prev>}
+              title={`Food ${thisName}`}
+            >
+              <FoodSheet days={foodList} today={real} avg={foodNow} />
+            </SheetTile>
+            <Stat label="Protein" value={proteinText(foodNow)} sub="avg, logged days">
+              <Prev name={prevName}>{proteinText(foodBefore)}</Prev>
+            </Stat>
+          </>
+        )}
       </section>
 
       <section className="card order-6 mb-4">
@@ -361,6 +411,79 @@ function Prev({ name, children }: { name: string; children: React.ReactNode }) {
     <p className="mt-1 text-xs tabular-nums text-zinc-500">
       {name[0].toUpperCase() + name.slice(1)}: <span className="text-zinc-300">{children}</span>
     </p>
+  );
+}
+
+const MEALS = ["breakfast", "lunch", "dinner", "snack"];
+const STATUS = {
+  logged: { dot: "bg-lime-400", text: "Logged" },
+  partly: { dot: "bg-amber-400", text: "Partly logged" },
+  none: { dot: "bg-zinc-700", text: "Not logged" },
+};
+
+function FoodSheet({ days, today, avg }: { days: FoodDay[]; today: string; avg: { logged: number; kcal: number | null; protein: number | null; carbs: number | null } }) {
+  const r = (n: number) => Math.round(n).toLocaleString("en-GB");
+  return (
+    <>
+      <p className="text-sm text-zinc-400">
+        {avg.logged && avg.kcal != null
+          ? `Average of ${avg.logged} logged ${avg.logged === 1 ? "day" : "days"}: ${r(avg.kcal)} kcal · ${r(avg.protein ?? 0)} g protein · ${r(avg.carbs ?? 0)} g carbs`
+          : "No whole days logged yet."}
+      </p>
+      <ul className="mt-3 space-y-2">
+        {days.map((d) => {
+          const st = d.day === today && d.status !== "logged" && d.status !== "none" ? { ...STATUS.partly, text: "So far today" } : STATUS[d.status];
+          const head = (
+            <>
+              <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${st.dot}`} />
+              <span className="flex-1">
+                <span className="font-medium">{d.day === today ? "Today" : label(d.day, { weekday: "short", day: "numeric", month: "short" })}</span>
+                <span className="block text-xs text-zinc-500">{st.text}</span>
+              </span>
+              {d.status !== "none" && (
+                <span className="text-right text-sm tabular-nums text-zinc-300">
+                  {r(d.kcal)} kcal
+                  <span className="block text-xs text-zinc-500">
+                    P {r(d.protein)} · C {r(d.carbs)} · F {r(d.fat)}
+                  </span>
+                </span>
+              )}
+            </>
+          );
+          return (
+            <li key={d.day} className="rounded-xl bg-white/5">
+              {d.items.length ? (
+                <details>
+                  <summary className="flex cursor-pointer list-none items-center gap-3 px-3 py-2.5">{head}</summary>
+                  <div className="space-y-2 px-3 pb-3">
+                    {[...MEALS, null].map((m) => {
+                      const items = d.items.filter((i) => (m ? i.meal === m : !MEALS.includes(i.meal ?? "")));
+                      if (!items.length) return null;
+                      return (
+                        <div key={m ?? "other"}>
+                          <p className="label">{m ? (m === "snack" ? "Snacks" : m[0].toUpperCase() + m.slice(1)) : "Other"}</p>
+                          {items.map((i, n) => (
+                            <p key={n} className="flex gap-3 text-sm">
+                              <span className="min-w-0 flex-1 truncate text-zinc-300">{i.name || "Food"}</span>
+                              <span className="shrink-0 tabular-nums text-zinc-500">{i.kcal != null ? `${r(i.kcal)} kcal` : ""}</span>
+                            </p>
+                          ))}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </details>
+              ) : (
+                <div className="flex items-center gap-3 px-3 py-2.5">{head}</div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-3 text-xs text-zinc-500">
+        From MyFitnessPal, about an hour after you log. A day counts as logged at {r(FULL_DAY_KCAL)} kcal or more across at least two meals. Tap a day to see the food.
+      </p>
+    </>
   );
 }
 
