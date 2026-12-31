@@ -50,7 +50,7 @@ export default async function RunPage({ params, searchParams }: PageProps<"/run/
       const [stream, kcal, whoop] = await Promise.all([structured ? activityStream(r.id) : null, activityCalories(r.id), whoopId ? whoopWorkout(whoopId) : null]);
       // Only the run that holds the workout gets split (a short jog to the gym on the same day doesn't).
       const parts = stream && r.distance_m >= 1500 ? splitRun(planParts, stream) : [];
-      return { r, parts, warnings: parts.length ? checkBreakdown(planParts, parts) : [], kcal, whoop };
+      return { r, parts, warnings: parts.length ? checkBreakdown(planParts, parts, r.distance_m) : [], kcal, whoop };
     }),
   );
 

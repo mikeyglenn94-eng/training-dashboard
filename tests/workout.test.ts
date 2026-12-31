@@ -165,3 +165,96 @@ test("a plan where the warm-up can't be told apart is flagged", () => {
   const warnings = checkBreakdown(plan, splitRun(plan, run([660, 330, 140], [230, 230, 175], [90, 0, 140], [230, 230, 176], [90, 0, 140], [230, 230, 177], [660, 330, 150])));
   assert.ok(warnings.some((w) => w.includes("warm-up")), warnings.join(" / "));
 });
+
+// ---------- 31 Dec 2026: "easy" lines, a pause as the block ends, targets with no "/km" ----------
+
+const targets = (plan: string) => parsePlanParts(plan).map((p) => (p.target ? [p.target.lo, p.target.hi] : null));
+
+test("31 Dec tempo (real run: 2.37 km warm-up, watch paused as the 6k ended), however the plan is worded", () => {
+  const s = JSON.parse(fs.readFileSync(new URL("./fixtures/run-2026-12-31-tempo.json", import.meta.url), "utf8")) as Stream;
+  for (const text of [
+    "2.5k easy\n6k @ 4:15-4:25\n2.5k easy",
+    "2.5k warm up\n6k @ 4:15-4:25/km\n2.5k cool down",
+    "2.37k warm up\n6k @ 4:15-4:25\n2.5k cool down",
+    "2.36k WU\n6k @ 4:15-4:25min/km\n2.5k CD",
+  ]) {
+    const plan = parsePlanParts(text);
+    const parts = splitRun(plan, s);
+    // The watch's own laps: 6.00 km in 25:28, km 4:22 4:18 4:17 4:12 4:13 4:06.
+    expectPaces(parts, [["Warm-up", 316], ["6 km", 255], ["Cool-down", 294]]);
+    assert.ok(Math.abs(parts[1].distance_m - 6000) <= 30, `${text}: main set ${Math.round(parts[1].distance_m)} m`);
+    assert.ok(Math.abs(parts[2].distance_m - 2500) <= 30, `${text}: cool-down ${Math.round(parts[2].distance_m)} m`);
+    [262, 258, 257, 252, 253, 246].forEach((want, i) => assert.ok(Math.abs(parts[1].splits![i].pace! - want) <= 3, `${text}: km ${i + 1} ${parts[1].splits![i].pace}`));
+    assert.deepEqual(parts[1].target, { lo: 255, hi: 265 }); // what turns the green and amber on
+    assert.deepEqual(checkBreakdown(plan, parts, s.d[s.d.length - 1]), []);
+  }
+});
+
+test("target paces, written every way", () => {
+  for (const line of ["6k @ 4:15-4:25", "6k @ 4:15-4:25/km", "6k @ 4:15-4:25min/km", "6k at 4:15-4:25", "6k 4:15-4:25", "6k @ 4:15 – 4:25"]) assert.deepEqual(targets(line), [[255, 265]], line);
+  assert.deepEqual(targets("4k @ 4:30"), [[270, 270]]);
+  assert.deepEqual(targets("2k @ 4min/km (2' rest)"), [[240, 240]]);
+  // Not paces.
+  for (const line of ["2k easy", "5 x 1k (1:30-2:00 rest)", "2k easy at 10:30", "1k at 4:30 mins"]) assert.ok(targets(line).every((t) => t === null), line);
+});
+
+test("a lone easy run isn't turned into a warm-up", () => {
+  assert.deepEqual(shape("10k easy"), ["work:10000m"]);
+  assert.deepEqual(shape("10k @ 5:15-5:30min/km into\n6k @ 4:20-4:30min/km"), ["work:10000m", "work:6000m"]);
+});
+
+test("the watch paused as a block ends, for pauses of any length", () => {
+  const plan = parsePlanParts("2k easy\n5k @ 4:20-4:30\n2k easy");
+  for (const pause of [5, 15, 40, 90, 300]) {
+    const s = run([660, 330, 140], [1325, 265, 170], [pause, 0, 140], [660, 330, 150]);
+    const parts = splitRun(plan, s);
+    expectPaces(parts, [["Warm-up", 330], ["5 km", 265], ["Cool-down", 330]]);
+    assert.ok(Math.abs(parts[1].distance_m - 5000) <= 50, `${pause}s: ${Math.round(parts[1].distance_m)} m`);
+    assert.deepEqual(checkBreakdown(plan, parts, s.d[s.d.length - 1]), [], `${pause}s`);
+  }
+});
+
+test("a warm-up run shorter or longer than planned doesn't shift the main set", () => {
+  const plan = parsePlanParts("2.5k easy\n6k @ 4:15-4:25\n2.5k easy");
+  for (const wu of [2200, 2370, 2500, 2700]) {
+    const parts = splitRun(plan, run([Math.round((wu / 1000) * 330), 330, 140], [1560, 260, 175], [825, 330, 150]));
+    expectPaces(parts, [["Warm-up", 330], ["6 km", 260], ["Cool-down", 330]], 4);
+  }
+});
+
+test("3 Jan to 17 Jan sessions, as the coach wrote them", () => {
+  // 10 Jan: easy into faster, no warm-up or cool-down.
+  let plan = parsePlanParts("10k @ 5:15-5:30min/km into\r\n6k @ 4:20-4:30min/km");
+  let s = run([3220, 322, 150], [1590, 265, 172]);
+  let parts = splitRun(plan, s);
+  expectPaces(parts, [["10 km", 322], ["6 km", 265]]);
+  assert.deepEqual(checkBreakdown(plan, parts, s.d[s.d.length - 1]), []);
+
+  // 17 Jan: each block quicker than the last.
+  plan = parsePlanParts("2k easy\r\n4k @ 4:30\r\n4k @ 4:20\r\n4k @ 4:15\r\n2k @ 4:10\r\n2k easy\r\n\r\n*continuous");
+  s = run([660, 330, 140], [1080, 270, 165], [1040, 260, 170], [1020, 255, 175], [500, 250, 180], [660, 330, 155]);
+  parts = splitRun(plan, s);
+  expectPaces(parts, [["Warm-up", 330], ["4 km", 270], ["4 km", 260], ["4 km", 255], ["2 km", 250], ["Cool-down", 330]]);
+  assert.deepEqual(parts.map((p) => p.target?.lo ?? null), [null, 270, 260, 255, 250, null]);
+  assert.deepEqual(checkBreakdown(plan, parts, s.d[s.d.length - 1]), []);
+
+  // 4 Jan: "4-5 x 600m", run as 4 and as 5.
+  plan = parsePlanParts("2k WU\r\n2k @ 4min/km (2' rest)\r\n4-5 x 600m @ 3:45-3:50min/km (75\" off)\r\n2k @ 4min/km (2' rest)");
+  for (const reps of [4, 5]) {
+    const segs: [number, number, number][] = [[660, 330, 140], [480, 240, 172], [120, 0, 130]];
+    for (let r = 0; r < reps; r++) segs.push([137, 228, 176], [75, 0, 140]);
+    segs.push([480, 240, 178]);
+    s = run(...segs);
+    parts = splitRun(plan, s);
+    expectPaces(parts, [["Warm-up", 330], ["2 km", 240], ...Array.from({ length: reps }, (_, i) => [`Rep ${i + 1} of 4-5`, 228] as [string, number]), ["2 km", 240]], 4);
+    assert.ok(!checkBreakdown(plan, parts, s.d[s.d.length - 1]).some((w) => /Found|cut short|shorter/.test(w)), `${reps} reps: ${checkBreakdown(plan, parts).join(" / ")}`);
+  }
+});
+
+test("a part 'cut short' on a full-length run is flagged, not shown as if it were right", () => {
+  const plan = parsePlanParts("2k WU\n6k @ 4:20/km\n2k CD");
+  const part = (label: string, type: Part["type"], distance_m: number, pace: number): Part => ({ label, type, target: null, distance_m, seconds: (distance_m / 1000) * pace, pace, hr: null });
+  const parts = [part("Warm-up", "warm", 2000, 330), part("6 km · cut short", "work", 4000, 260), part("Cool-down", "cool", 2000, 330)];
+  assert.ok(checkBreakdown(plan, parts, 10000).some((w) => w.includes("probably off")));
+  assert.ok(!checkBreakdown(plan, parts, 8000).some((w) => w.includes("probably off")));
+});
