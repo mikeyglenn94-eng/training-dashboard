@@ -5,11 +5,13 @@ import ViewSwitch from "@/components/ViewSwitch";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { Status } from "@/lib/data";
-import { deletePlanned, deletePlannedMany, movePlanned, pastePlanned, savePlanned } from "@/app/actions";
+import { deletePlanned, deletePlannedMany, movePlanned, pastePlanned, savePlanned, setPlannedPlace } from "@/app/actions";
+import { SESSION_PLACES, sessionPlace, type SessionPlace } from "@/lib/session-place";
+import { summary } from "@/lib/planner-core";
 import { KINDS, kindInfo, type Kind } from "@/lib/sports";
 
 export type View = "day" | "week" | "month";
-export type CalPlanned = { id: number; day: string; kind: Kind; title: string; notes: string; pct: number; status: Status };
+export type CalPlanned = { id: number; day: string; kind: Kind; title: string; notes: string; pct: number; status: Status; place?: string | null };
 export type CalActivity = { id: string; day: string; kind: Kind; name: string; detail: string };
 
 type Clip = { ids: number[]; label: string; first: string; multiDay: boolean };
@@ -30,6 +32,9 @@ const FILTERS: { id: Filter; label: string }[] = [
   { id: "run", label: "Running" },
   { id: "lift", label: "Lifting" },
 ];
+
+/** Big screen: the week is side by side, and clicking a day opens it underneath. */
+const isWide = () => window.matchMedia("(min-width: 64rem)").matches;
 
 function fmt(day: string, opts: Intl.DateTimeFormatOptions) {
   const [y, m, d] = day.split("-").map(Number);
@@ -53,8 +58,11 @@ export default function Calendar(props: {
   const match = (k: Kind) => filter === "all" || (filter === "run" ? k === "run" : k === "strength");
   // Sessions just dragged to a new day show there straight away.
   const [moved, setMoved] = useState<Record<number, string>>({});
+  // So do Home / Third Space marks.
+  const [placed, setPlaced] = useState<Record<number, SessionPlace | null>>({});
   const planned = props.planned
     .map((p) => (moved[p.id] ? { ...p, day: moved[p.id] } : p))
+    .map((p) => (p.id in placed ? { ...p, place: placed[p.id] } : p))
     .filter((p) => match(p.kind));
   const acts = props.acts.filter((a) => match(a.kind));
   const [selecting, setSelecting] = useState(false);
@@ -67,6 +75,8 @@ export default function Calendar(props: {
   const [drag, setDrag] = useState<Drag | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const suppressClick = useRef(false);
+  const [openDay, setOpenDay] = useState<string | null>(null);
+  const opened = view === "week" && !selecting && openDay && days.includes(openDay) ? openDay : null;
 
   /**
    * Drag and drop. On a phone: press and hold a session, then drag it onto a day.
@@ -167,6 +177,8 @@ export default function Calendar(props: {
   const startDay = days[0];
   useEffect(() => {
     if (view !== "week" || !days.includes(today) || today === startDay) return;
+    // On a big screen the whole week is side by side, so there's nothing to scroll to.
+    if (isWide()) return;
     document.querySelector(`[data-day="${today}"]`)?.scrollIntoView({ block: "start" });
     // Only when the week shown changes, not on every refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -238,7 +250,28 @@ export default function Calendar(props: {
     });
   };
 
+  const mark = (p: CalPlanned, place: SessionPlace) => {
+    const before = (p.place ?? null) as SessionPlace | null;
+    const to = before === place ? null : place;
+    setPlaced((m) => ({ ...m, [p.id]: to }));
+    start(async () => {
+      try {
+        await setPlannedPlace(p.id, to);
+      } catch {
+        setPlaced((m) => ({ ...m, [p.id]: before }));
+        setToast("Couldn't save that. Try again.");
+      }
+    });
+  };
+
   const href = (v: View, d: string) => `/schedule?view=${v}&date=${d}`;
+  /** Open a session: the logger, the run page, or the edit panel. */
+  const openSession = (p: CalPlanned, backDay = date) =>
+    p.kind === "strength"
+      ? router.push(`/session/${p.id}?back=${encodeURIComponent(href(view, backDay))}`)
+      : p.kind === "run" || p.kind === "ride" || p.kind === "swim"
+        ? router.push(`/run/${p.id}?back=${encodeURIComponent(href(view, backDay))}`)
+        : setEditing({ id: p.id, day: p.day, kind: p.kind, title: p.title, notes: p.notes });
   const shown = planned.filter((p) => days.includes(p.day) && (!month || p.day.startsWith(month)));
 
   return (
@@ -311,17 +344,36 @@ export default function Calendar(props: {
           suppress={suppressClick}
         />
       ) : (
-        <div className="space-y-2">
+        <div className={view === "week" ? "grid gap-2 lg:grid-cols-7" : "space-y-2"}>
           {days.map((d) => {
             const items = byDay(d);
             const extra = acts.filter((a) => a.day === d);
             const allOn = items.length > 0 && items.every((p) => selected.has(p.id));
             return (
-              <section key={d} data-day={d} className={`card scroll-mt-3 py-3 transition ${over === d && drag ? "border-lime-400 bg-lime-400/10" : d === today ? "border-lime-400/40" : ""}`}>
+              <section
+                key={d}
+                data-day={d}
+                onClick={(e) => {
+                  // Anywhere on the day that isn't a button of its own.
+                  if (view !== "week" || selecting || suppressClick.current || !isWide() || (e.target as HTMLElement).closest("button, a")) return;
+                  setOpenDay(opened === d ? null : d);
+                }}
+                className={`card min-w-0 scroll-mt-3 py-3 transition ${view === "week" ? "lg:min-h-48 lg:cursor-pointer lg:px-2" : ""} ${over === d && drag ? "border-lime-400 bg-lime-400/10" : opened === d ? "lg:border-zinc-400" : d === today ? "border-lime-400/40" : ""}`}
+              >
                 <div className="flex items-center justify-between gap-2">
                   {view === "week" ? (
-                    <Link href={href("day", d)} className={`text-sm font-semibold ${d === today ? "text-lime-400" : "text-zinc-300"}`}>
-                      {fmt(d, { weekday: "long", day: "numeric", month: "short" })}
+                    <Link
+                      href={href("day", d)}
+                      onClick={(e) => {
+                        if (selecting || !isWide()) return;
+                        e.preventDefault();
+                        setOpenDay(opened === d ? null : d);
+                      }}
+                      className={`text-sm font-semibold ${d === today ? "text-lime-400" : "text-zinc-300"}`}>
+                      <span className="lg:hidden">{fmt(d, { weekday: "long", day: "numeric", month: "short" })}</span>
+                      <span className="hidden pl-1 lg:block">
+                        {fmt(d, { weekday: "short" })} <span className="block text-xs font-normal text-zinc-500">{fmt(d, { day: "numeric", month: "short" })}</span>
+                      </span>
                     </Link>
                   ) : (
                     <span className="label">Sessions</span>
@@ -348,7 +400,7 @@ export default function Calendar(props: {
                     )}
                   </div>
                 </div>
-                {items.length === 0 && extra.length === 0 && <p className="mt-1 text-sm text-zinc-500">{filter === "all" ? "Rest" : filter === "run" ? "No running" : "No lifting"}</p>}
+                {items.length === 0 && extra.length === 0 && <p className={`mt-1 text-sm text-zinc-500 ${view === "week" ? "lg:px-1" : ""}`}>{filter === "all" ? "Rest" : filter === "run" ? "No running" : "No lifting"}</p>}
                 <ul className="mt-1 space-y-1.5">
                   {items.map((p) => (
                     <SessionCard
@@ -359,15 +411,10 @@ export default function Calendar(props: {
                       selecting={selecting}
                       selected={selected.has(p.id)}
                       dragging={drag?.id === p.id}
+                      onPlace={view === "week" && !selecting ? (place) => mark(p, place) : undefined}
                       onPress={(e) => press(p, e)}
                       onTap={tapGuard(() =>
-                        selecting
-                          ? toggle([p.id])
-                          : p.kind === "strength"
-                            ? router.push(`/session/${p.id}?back=${encodeURIComponent(href(view, date))}`)
-                            : p.kind === "run" || p.kind === "ride" || p.kind === "swim"
-                              ? router.push(`/run/${p.id}?back=${encodeURIComponent(href(view, date))}`)
-                              : setEditing({ id: p.id, day: p.day, kind: p.kind, title: p.title, notes: p.notes }),
+                        selecting ? toggle([p.id]) : view === "week" && isWide() ? setOpenDay(d) : openSession(p),
                       )}
                     />
                   ))}
@@ -382,6 +429,21 @@ export default function Calendar(props: {
             );
           })}
         </div>
+      )}
+
+      {opened && (
+        <section className="card mt-3 hidden lg:block">
+          <div className="mb-2 flex items-center justify-between">
+            <h2 className="text-lg font-semibold">{fmt(opened, { weekday: "long", day: "numeric", month: "long" })}</h2>
+            <button type="button" onClick={() => setOpenDay(null)} className="px-2 text-2xl text-zinc-500" aria-label="Close day">×</button>
+          </div>
+          {byDay(opened).length === 0 && <p className="text-sm text-zinc-500">Nothing planned.</p>}
+          <ul className="grid grid-cols-2 gap-3 xl:grid-cols-3">
+            {byDay(opened).map((p) => (
+              <SessionCard key={p.id} p={p} past={opened < today} full selecting={false} selected={false} dragging={false} onPress={() => {}} onTap={() => openSession(p, opened)} />
+            ))}
+          </ul>
+        </section>
       )}
 
       {/* Bottom bar for selecting or pasting */}
@@ -425,7 +487,10 @@ export default function Calendar(props: {
       )}
 
       {!selecting && !clip && planned.length > 0 && (
-        <p className="mt-3 text-center text-xs text-zinc-500">Press and hold a session to drag it to another day.</p>
+        <p className="mt-3 text-center text-xs text-zinc-500">
+          <span className={view === "week" ? "lg:hidden" : ""}>Press and hold a session to drag it to another day.</span>
+          {view === "week" && <span className="hidden lg:inline">Click a day to see its sessions in full. Drag a session to move it.</span>}
+        </p>
       )}
 
       {drag && (
@@ -459,22 +524,26 @@ function SessionCard(props: {
   selecting: boolean;
   selected: boolean;
   dragging: boolean;
+  /** Week view on a big screen: mark the session as Home or Third Space. */
+  onPlace?: (place: SessionPlace) => void;
   onPress: (e: React.TouchEvent | React.MouseEvent) => void;
   onTap: () => void;
 }) {
-  const { p, past, full, selecting, selected, dragging, onPress, onTap } = props;
+  const { p, past, full, selecting, selected, dragging, onPlace, onPress, onTap } = props;
+  const at = sessionPlace(p.place);
   const k = kindInfo(p.kind);
   const lines = p.notes.split("\n").map((l) => l.trim()).filter(Boolean);
   const showLines = full ? lines : lines.slice(0, 3);
+  const short = full ? "" : summary(p).split("\n")[0];
   return (
-    <li>
+    <li className={`rounded-xl ${selected ? "" : at ? at.card : onPlace ? "lg:bg-white/5" : ""}`}>
       <button
         onClick={onTap}
         onTouchStart={onPress}
         onMouseDown={onPress}
         onContextMenu={(e) => e.preventDefault()}
         style={{ WebkitTouchCallout: "none" }}
-        className={`flex w-full select-none items-start gap-3 rounded-xl px-2 py-2 text-left transition ${dragging ? "opacity-30" : ""} ${selected ? "bg-lime-400/15 ring-1 ring-lime-400/60" : "active:bg-white/5"}`}
+        className={`flex w-full select-none items-start gap-3 rounded-xl px-2 py-2 text-left transition ${full ? "" : "lg:flex-col lg:gap-1 xl:flex-row xl:gap-2"} ${dragging ? "opacity-30" : ""} ${selected ? "bg-lime-400/15 ring-1 ring-lime-400/60" : "active:bg-white/5"}`}
       >
         {selecting ? (
           <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-[11px] ${selected ? "border-lime-400 bg-lime-400 text-zinc-950" : "border-zinc-500"}`}>
@@ -483,15 +552,34 @@ function SessionCard(props: {
         ) : (
           <StatusMark status={p.status} pct={p.pct} past={past} />
         )}
-        <span className="min-w-0 flex-1">
-          <span className={`block text-[11px] font-semibold uppercase tracking-wide ${k.color}`}>{k.label}</span>
-          <span className="block font-medium leading-snug">{p.title}</span>
+        <span className={`min-w-0 flex-1 ${full ? "" : "lg:w-full"}`}>
+          <span className={`block text-[11px] font-semibold uppercase tracking-wide ${k.color}`}>
+            {k.label}
+            {at && <span className={`font-medium normal-case tracking-normal text-zinc-300 ${onPlace ? "lg:hidden" : ""}`}> · {at.label}</span>}
+          </span>
+          <span className={`block font-medium leading-snug [overflow-wrap:anywhere] ${full ? "" : "lg:text-sm"}`}>{p.title}</span>
           {showLines.map((l, i) => (
-            <span key={i} className="block truncate text-sm text-zinc-400">{l}</span>
+            <span key={i} className={`block text-sm text-zinc-400 ${full ? "truncate lg:whitespace-normal" : "truncate lg:hidden"}`}>{l}</span>
           ))}
-          {!full && lines.length > 3 && <span className="block text-xs text-zinc-500">+{lines.length - 3} more</span>}
+          {short && <span className="hidden truncate text-xs text-zinc-400 lg:block">{short}</span>}
+          {!full && lines.length > 3 && <span className="block text-xs text-zinc-500 lg:hidden">+{lines.length - 3} more</span>}
         </span>
       </button>
+      {onPlace && (
+        <div className="hidden flex-wrap gap-1 px-2 pb-2 lg:flex">
+          {SESSION_PLACES.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              aria-pressed={at?.id === s.id}
+              onClick={() => onPlace(s.id)}
+              className={`whitespace-nowrap rounded-full px-1.5 py-0.5 text-[10px] font-medium ${at?.id === s.id ? s.on : "bg-white/5 text-zinc-400 hover:bg-white/10 hover:text-zinc-200"}`}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+      )}
     </li>
   );
 }

@@ -11,17 +11,13 @@ const TABS = [
   { href: "/settings", label: "Settings", icon: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a7.9 7.9 0 0 0 .1-3l2-1.6-2-3.4-2.4 1a8 8 0 0 0-2.6-1.5L14 4h-4l-.5 2.5A8 8 0 0 0 7 8L4.5 7l-2 3.4 2 1.6a7.9 7.9 0 0 0 0 3l-2 1.6 2 3.4 2.4-1a8 8 0 0 0 2.6 1.5L10 22h4l.5-2.5A8 8 0 0 0 17 18l2.4 1 2-3.4z" },
 ];
 
-// On a big screen the tabs are a sidebar, with the week planner as its own tab (on a phone the
-// planner opens from the Schedule and Block tabs).
-const SIDE = [TABS[0], TABS[1], { href: "/plan", label: "Plan", icon: "M4 6h16M4 12h10M4 18h7M17 15l2 2 4-4" }, ...TABS.slice(2)];
-
 export default function Nav() {
   const path = usePathname();
   return (
     <>
     <aside className="fixed inset-y-0 left-0 z-20 hidden w-56 flex-col border-r border-white/5 bg-zinc-950 px-3 py-6 lg:flex">
       <p className="mb-6 px-3 text-lg font-bold tracking-tight">Training</p>
-      {SIDE.map((t) => {
+      {TABS.map((t) => {
         const active = t.href === "/" ? path === "/" : path.startsWith(t.href);
         return (
           <Link

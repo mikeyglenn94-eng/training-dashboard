@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "@/components/AppLink";
 import { kindInfo } from "@/lib/sports";
 import type { Cell } from "@/lib/board-core";
-import { dayLoad, planWarnings, weekTotals, WEEKDAYS, type PlanItem, type Template } from "@/lib/planner-core";
+import { dayLoad, planWarnings, summary, weekTotals, WEEKDAYS, type PlanItem, type Template } from "@/lib/planner-core";
 import { movePlanned } from "@/app/actions";
 import {
   clearDraftsAction,
@@ -225,14 +225,6 @@ export default function PlanBoard(props: {
       )}
     </div>
   );
-}
-
-/** What a card shows under its title: a run's main set (not its warm-up), a session's first lines. */
-function summary(i: PlanItem) {
-  const lines = i.notes.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  if (i.kind === "strength") return lines.slice(0, 1).join("");
-  const main = i.kind === "run" ? lines.filter((l) => !/warm[\s-]*up|cool[\s-]*down|warm[\s-]*down|\bWU\b|\bWD\b|\bCD\b/i.test(l)) : lines;
-  return (main.length ? main : lines).slice(0, 2).join("\n");
 }
 
 function Fig({ label, value, sub }: { label: string; value: string; sub?: string }) {

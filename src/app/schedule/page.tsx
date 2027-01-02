@@ -7,7 +7,6 @@ import { addDays, addMonths, diffDays, isDay, label, monthStart, today, weekStar
 import { duration } from "@/lib/dates";
 import { km } from "@/lib/sports";
 import { syncIfStale } from "@/lib/strava";
-import Link from "@/components/AppLink";
 import { blockLabel } from "@/lib/planner";
 import ViewSwitch from "@/components/ViewSwitch";
 import WhereWeek from "@/components/WhereWeek";
@@ -70,13 +69,9 @@ export default async function Schedule({ searchParams }: PageProps<"/schedule">)
   return (
     <Shell
       help="schedule"
+      wide={view === "week"}
       title={title}
       subtitle={block ?? "Training schedule"}
-      action={
-        <Link href={view === "week" && weekStart(date) > weekStart(now) ? `/plan?week=${weekStart(date)}` : "/plan"} className="pb-1 text-sm font-medium text-lime-400">
-          Plan a week ›
-        </Link>
-      }
     >
       {syncing && <SyncRefresh />}
       <Calendar

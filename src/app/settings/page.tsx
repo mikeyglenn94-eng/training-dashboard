@@ -11,12 +11,15 @@ import {
   makeConnectorKey,
   newInviteCode,
   removeConnectorKey,
+  saveNutritionGoalsAction,
   saveRunTarget,
   saveStravaKeys,
   saveWhoopKeys,
   syncNow,
   syncWhoopNow,
 } from "../actions";
+import { athleteDataReady } from "@/lib/athletedata";
+import { nutritionGoals } from "@/lib/food";
 import { getSetting, sql } from "@/lib/db";
 import { TZ } from "@/lib/dates";
 import { stravaKeys, stravaConnected } from "@/lib/strava";
@@ -27,7 +30,7 @@ import { COACH_DAILY_LIMIT } from "@/lib/limits";
 export const metadata = { title: "Settings" };
 
 export default async function Settings({ searchParams }: PageProps<"/settings">) {
-  const { strava, whoop, claude, pw, welcome } = await searchParams;
+  const { strava, whoop, claude, pw, welcome, goals: goalsMsg } = await searchParams;
   const me = await uid();
   const owner = me === OWNER_ID;
   const [[user], sKeys, invite, mcpKey] = await Promise.all([
@@ -46,6 +49,7 @@ export default async function Settings({ searchParams }: PageProps<"/settings">)
     getSetting("whoop_last_sync"),
     sql("SELECT COUNT(*)::int AS n FROM whoop_days WHERE user_id = $1", [await uid()]),
   ]);
+  const goals = (await athleteDataReady()) ? ((await nutritionGoals()).at(-1) ?? { kcal: "", protein: "", carbs: "" }) : null;
   const when = (ms: string | null) =>
     ms ? new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: TZ }).format(new Date(Number(ms))) : "Never";
   const lastText = when(last);
@@ -227,6 +231,28 @@ export default async function Settings({ searchParams }: PageProps<"/settings">)
           <button className="btn-primary px-5">Save</button>
         </form>
       </section>
+
+      {goals && (
+        <section id="nutrition" className="card mt-4 scroll-mt-4 space-y-3">
+          <h2 className="label">Daily nutrition goals</h2>
+          <p className="text-sm text-zinc-400">
+            Copy these from MyFitnessPal (More, then Goals). Your nutrition score compares each day with them. New goals count from today, so earlier days keep their score.
+          </p>
+          <form action={saveNutritionGoalsAction} className="space-y-3">
+            <div className="grid grid-cols-3 gap-2">
+              {([["kcal", "Calories"], ["protein", "Protein (g)"], ["carbs", "Carbs (g)"]] as const).map(([k, name]) => (
+                <label key={k} className="text-xs text-zinc-400">
+                  {name}
+                  <input name={k} inputMode="numeric" required defaultValue={goals[k]} className="input mt-1" />
+                </label>
+              ))}
+            </div>
+            <button className="btn-primary w-full">Save goals</button>
+          </form>
+          {goalsMsg === "saved" && <p className="text-sm text-lime-400">Saved.</p>}
+          {goalsMsg === "check" && <p className="text-sm text-rose-400">Those don&apos;t look right. Check all three numbers and try again.</p>}
+        </section>
+      )}
 
       {owner && (
         <section className="card mt-4 space-y-3">

@@ -184,3 +184,11 @@ export function planWarnings(days: string[], items: PlanItem[], opts: { dayName:
     out.push(`Running goes up to ${Math.round(t.runKm)} km from ${Math.round(opts.lastWeekKm)} km last week (more than 20% more).`);
   return out;
 }
+
+/** What a card shows under its title: a run's main set (not its warm-up), a session's first lines. */
+export function summary(i: Pick<PlanItem, "kind" | "notes">) {
+  const lines = i.notes.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (i.kind === "strength") return lines.slice(0, 1).join("");
+  const main = i.kind === "run" ? lines.filter((l) => !/warm[\s-]*up|cool[\s-]*down|warm[\s-]*down|\bWU\b|\bWD\b|\bCD\b/i.test(l)) : lines;
+  return (main.length ? main : lines).slice(0, 2).join("\n");
+}

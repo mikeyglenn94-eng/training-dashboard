@@ -49,6 +49,8 @@ export const HELP = {
         items: [
           "Tap + on a day to add a session.",
           "Press and hold a session, then drag it to another day.",
+          "On a computer, Week shows Monday to Sunday side by side with a short summary of each session. Click a day to see it in full underneath, and click a session there to open it.",
+          "Click Home (blue) or Third Space (pink) on a session to colour it. The colours show on your phone too.",
           "Select lets you tick sessions (or a whole day) to Copy or Delete them.",
           "After copying, Paste on a day, or Paste week here to copy a full week onto the same weekdays.",
         ],

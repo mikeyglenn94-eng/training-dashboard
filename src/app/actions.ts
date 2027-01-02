@@ -7,6 +7,7 @@ import { COOKIE, safeEqual, sessionToken } from "@/lib/auth";
 import { deleteSetting, getSettingOf, setSetting, sql } from "@/lib/db";
 import { OWNER_ID, isOwner, uid } from "@/lib/user";
 import { addDays, diffDays, isDay, weekStart } from "@/lib/dates";
+import { sessionPlace } from "@/lib/session-place";
 import { KINDS } from "@/lib/sports";
 import { syncStrava } from "@/lib/strava";
 import { cleanExercises, cleanGroups, cleanOrder, cleanSkipped } from "@/lib/clean";
@@ -121,12 +122,19 @@ export async function pastePlanned(ids: number[], target: string, alignWeek = fa
   // alignWeek keeps every session on the same weekday (Monday lands on Monday).
   const offset = alignWeek ? diffDays(weekStart(rows[0].day), weekStart(target)) : diffDays(rows[0].day, target);
   for (const r of rows) {
-    await sql("INSERT INTO planned (day, kind, title, notes, user_id) VALUES ($1,$2,$3,$4,$5)", [
-      addDays(r.day, offset), r.kind, r.title, r.notes, me,
+    await sql("INSERT INTO planned (day, kind, title, notes, user_id, place) VALUES ($1,$2,$3,$4,$5,$6)", [
+      addDays(r.day, offset), r.kind, r.title, r.notes, me, r.place ?? null,
     ]);
   }
   revalidatePath("/", "layout");
   return rows.length;
+}
+
+/** Mark where a planned session will be done (Home or Third Space), or null to clear it. */
+export async function setPlannedPlace(id: number, place: string | null) {
+  if (!Number.isInteger(id) || (place !== null && !sessionPlace(place))) return;
+  await sql("UPDATE planned SET place = $1 WHERE id = $2 AND user_id = $3", [place, id, await uid()]);
+  revalidatePath("/schedule");
 }
 
 /** Move one planned session to another day, taking any logged sets with it. */
@@ -161,8 +169,8 @@ export async function copyLastWeek(form: FormData) {
   const rows = await sql("SELECT * FROM planned WHERE day >= $1 AND day < $2 AND user_id = $3", [prev, start, me]);
   for (const r of rows) {
     const offset = Math.round((Date.parse(r.day) - Date.parse(prev)) / 86400000);
-    await sql("INSERT INTO planned (day, kind, title, notes, user_id) VALUES ($1,$2,$3,$4,$5)", [
-      addDays(start, offset), r.kind, r.title, r.notes, me,
+    await sql("INSERT INTO planned (day, kind, title, notes, user_id, place) VALUES ($1,$2,$3,$4,$5,$6)", [
+      addDays(start, offset), r.kind, r.title, r.notes, me, r.place ?? null,
     ]);
   }
   revalidatePath("/", "layout");
@@ -282,6 +290,18 @@ export async function saveRunTarget(form: FormData) {
     await deleteSetting("weekly_km_target");
   }
   revalidatePath("/", "layout");
+}
+
+/** Daily nutrition goals, copied from MyFitnessPal. Needs all three. */
+export async function saveNutritionGoalsAction(form: FormData) {
+  const n = (k: string) => parseFloat(String(form.get(k) ?? "").replace(",", ""));
+  const goals = { kcal: n("kcal"), protein: n("protein"), carbs: n("carbs") };
+  const ok = goals.kcal >= 800 && goals.kcal <= 8000 && goals.protein >= 20 && goals.protein <= 500 && goals.carbs >= 20 && goals.carbs <= 1200;
+  if (!ok) redirect("/settings?goals=check#nutrition");
+  const { saveNutritionGoals } = await import("@/lib/food");
+  await saveNutritionGoals(goals);
+  revalidatePath("/", "layout");
+  redirect("/settings?goals=saved#nutrition");
 }
 
 export async function disconnectStrava() {

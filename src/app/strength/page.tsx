@@ -1,5 +1,4 @@
 import Shell from "@/components/Shell";
-import Link from "@/components/AppLink";
 import BoardView from "@/components/board/BoardView";
 import { boardActuals, currentBoard, endDay, getBoard, listBoards, weekOf } from "@/lib/board";
 import { exerciseNames } from "@/lib/data";
@@ -21,7 +20,6 @@ export default async function BlockPlanner({ searchParams }: PageProps<"/strengt
       help="block"
       title="Block planner"
       subtitle={`${b.name} · ${status} · ${fmt(b.startDay)} – ${fmt(endDay(b))}`}
-      action={<Link href="/plan" className="pb-1 text-sm font-medium text-lime-400">Plan next week ›</Link>}
     >
       <BoardView
         board={b}

@@ -18,8 +18,7 @@ import { checkinFacts, checkinFor, getCheckinNote } from "@/lib/checkin";
 import { syncWhoopIfStale, whoopConnected, whoopDays } from "@/lib/whoop";
 import { blockLabel } from "@/lib/planner";
 import { athleteDataReady } from "@/lib/athletedata";
-import { foodDays, syncFoodIfStale, FULL_DAY_KCAL, type FoodDay } from "@/lib/food";
-import { bodySeries, trendOn } from "@/lib/body";
+import { foodDays, nutritionGoals, syncFoodIfStale, FULL_DAY_KCAL, type FoodDay } from "@/lib/food";
 import { refreshPlanScores, unscored, type ToScore } from "@/lib/score";
 import ScoreCard from "@/components/ScoreCard";
 
@@ -63,7 +62,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
 
   const chartStart = range === "week" ? addDays(start, -7 * 7) : addMonths(start, -5);
   const foodOn = await athleteDataReady();
-  const [synced, planned, connected, targetSetting, whoopOn, recovery, block, food, body] = await Promise.all([
+  const [synced, planned, connected, targetSetting, whoopOn, recovery, block, food, goals] = await Promise.all([
     activitiesBetween([chartStart, prevStart].sort()[0], end),
     plannedBetween(prevStart, end),
     stravaConnected(),
@@ -72,7 +71,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
     whoopDays(addDays(day, -13)),
     blockLabel(day),
     foodOn ? foodDays(prevStart, end) : Promise.resolve([] as FoodDay[]),
-    foodOn ? bodySeries() : Promise.resolve([]),
+    foodOn ? nutritionGoals() : Promise.resolve([]),
   ]);
   const toScore = past ? [] : await unscored();
   const acts = withWods(past ? synced.filter((a) => a.day <= day) : synced, planned, day);
@@ -163,32 +162,25 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const maxM = Math.max(...bars.map((w) => w.meters), 1);
 
   // Food: days logged so far this period (today only counts once it's a whole day), and
-  // protein per kg of bodyweight averaged over the whole logged days.
+  // nutrition score (0–10) averaged over the whole logged days.
   const foodStats = (from: string, upTo: string) => {
     const days = food.filter((f) => f.day >= from && f.day <= upTo && (f.day < day || f.status === "logged"));
     const logged = days.filter((f) => f.status === "logged");
-    const perKg = logged
-      .map((f) => {
-        const w = trendOn(body, f.day)?.trend;
-        return w ? f.protein / w : null;
-      })
-      .filter((v): v is number => v != null);
+    const scores = logged.map((f) => f.quality?.score).filter((v): v is number => v != null);
     const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
     return {
       days: days.length,
       logged: logged.length,
       partly: days.filter((f) => f.status === "partly").length,
-      proteinKg: avg(perKg),
-      protein: avg(logged.map((f) => f.protein)),
+      quality: avg(scores),
+      scored: scores.length,
       kcal: avg(logged.map((f) => f.kcal)),
-      carbs: avg(logged.map((f) => f.carbs)),
     };
   };
   const foodNow = foodStats(start, [end, day].sort()[0]);
   const foodBefore = foodStats(prevStart, prevEnd);
   const foodList = food.filter((f) => f.day >= start && f.day <= day).reverse();
-  const proteinText = (f: ReturnType<typeof foodStats>) =>
-    f.proteinKg != null ? `${f.proteinKg.toFixed(1)} g/kg` : f.protein != null ? `${Math.round(f.protein)} g` : "–";
+  const qualityText = (f: ReturnType<typeof foodStats>) => (f.quality != null ? `${f.quality.toFixed(1)}/10` : "–");
 
   const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hour12: false, timeZone: TZ }).format(new Date()));
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
@@ -353,9 +345,15 @@ export default async function Home({ searchParams }: PageProps<"/">) {
             >
               <FoodSheet days={foodList} today={real} avg={foodNow} />
             </SheetTile>
-            <Stat label="Protein" value={proteinText(foodNow)} sub="avg, logged days">
-              <Prev name={prevName}>{proteinText(foodBefore)}</Prev>
-            </Stat>
+            <SheetTile
+              label="Nutrition score"
+              value={qualityText(foodNow)}
+              sub={!goals.length ? "add your goals" : foodNow.scored ? `avg of ${foodNow.scored} ${foodNow.scored === 1 ? "day" : "days"}` : "no full days yet"}
+              delta={<Prev name={prevName}>{qualityText(foodBefore)}</Prev>}
+              title={`Nutrition score ${thisName}`}
+            >
+              <QualitySheet days={foodList} today={real} hasGoals={goals.length > 0} />
+            </SheetTile>
           </>
         )}
       </section>
@@ -449,13 +447,13 @@ const STATUS = {
   none: { dot: "bg-zinc-700", text: "Not logged" },
 };
 
-function FoodSheet({ days, today, avg }: { days: FoodDay[]; today: string; avg: { logged: number; kcal: number | null; protein: number | null; carbs: number | null } }) {
+function FoodSheet({ days, today, avg }: { days: FoodDay[]; today: string; avg: { logged: number; kcal: number | null } }) {
   const r = (n: number) => Math.round(n).toLocaleString("en-GB");
   return (
     <>
       <p className="text-sm text-zinc-400">
         {avg.logged && avg.kcal != null
-          ? `Average of ${avg.logged} logged ${avg.logged === 1 ? "day" : "days"}: ${r(avg.kcal)} kcal · ${r(avg.protein ?? 0)} g protein · ${r(avg.carbs ?? 0)} g carbs`
+          ? `Average of ${avg.logged} logged ${avg.logged === 1 ? "day" : "days"}: ${r(avg.kcal)} kcal`
           : "No whole days logged yet."}
       </p>
       <ul className="mt-3 space-y-2">
@@ -471,9 +469,7 @@ function FoodSheet({ days, today, avg }: { days: FoodDay[]; today: string; avg: 
               {d.status !== "none" && (
                 <span className="text-right text-sm tabular-nums text-zinc-300">
                   {r(d.kcal)} kcal
-                  <span className="block text-xs text-zinc-500">
-                    P {r(d.protein)} · C {r(d.carbs)} · F {r(d.fat)}
-                  </span>
+                  {d.quality && <span className="block text-xs text-zinc-500">Nutrition {d.quality.score.toFixed(1)}</span>}
                 </span>
               )}
             </>
@@ -510,6 +506,48 @@ function FoodSheet({ days, today, avg }: { days: FoodDay[]; today: string; avg: 
       </ul>
       <p className="mt-3 text-xs text-zinc-500">
         From MyFitnessPal, about an hour after you log. A day counts as logged at {r(FULL_DAY_KCAL)} kcal or more across at least two meals. Tap a day to see the food.
+      </p>
+    </>
+  );
+}
+
+/** Each fully logged day's nutrition score and what made it. */
+function QualitySheet({ days, today, hasGoals }: { days: FoodDay[]; today: string; hasGoals: boolean }) {
+  const scored = days.filter((d) => d.quality);
+  return (
+    <>
+      {!hasGoals && (
+        <p className="py-2 text-zinc-300">
+          Add your calorie, protein and carb goals from MyFitnessPal and your days get scored against them. <Link href="/settings#nutrition" className="font-medium text-lime-400">Add goals ›</Link>
+        </p>
+      )}
+      {hasGoals && scored.length === 0 && <p className="py-2 text-zinc-400">No scores yet. Log a full day in MyFitnessPal and it gets one.</p>}
+      <ul className="space-y-2">
+        {scored.map((d) => {
+          const q = d.quality!;
+          return (
+            <li key={d.day} className="rounded-xl bg-white/5 px-3 py-2.5">
+              <p className="flex items-baseline justify-between">
+                <span className="font-medium">{d.day === today ? "Today" : label(d.day, { weekday: "short", day: "numeric", month: "short" })}</span>
+                <span className={`text-lg font-bold tabular-nums ${q.score >= 7 ? "text-lime-400" : q.score >= 4 ? "text-amber-400" : "text-rose-400"}`}>
+                  {q.score.toFixed(1)}
+                </span>
+              </p>
+              {q.parts.map((x) => (
+                <p key={x.label} className="flex gap-2 text-sm text-zinc-400">
+                  <span className="w-24 shrink-0 text-zinc-300">{x.label}</span>
+                  <span className="flex-1 tabular-nums">{x.text}</span>
+                  <span className="tabular-nums">{x.points.toFixed(1)}</span>
+                </p>
+              ))}
+              {q.worst && <p className="mt-1 truncate text-xs text-zinc-500">Biggest processed item: {q.worst}</p>}
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-3 text-xs text-zinc-500">
+        Out of 10, with 2.5 each for calories, protein and carbs against your goals, and for whole over processed food. Only fully logged days are scored.{" "}
+        {hasGoals && <Link href="/settings#nutrition" className="text-lime-400">Change goals ›</Link>}
       </p>
     </>
   );

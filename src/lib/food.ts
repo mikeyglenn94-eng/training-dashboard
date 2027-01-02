@@ -8,6 +8,8 @@ import { sql, getSetting, setSetting } from "@/lib/db";
 import { TZ, addDays, today } from "@/lib/dates";
 import { athleteDataReady, callAthleteData } from "@/lib/athletedata";
 import { uid } from "@/lib/user";
+import { sortNewFoods } from "@/lib/food-kinds";
+import { foodScore, goalsOn, withGoals, type FoodLevel, type FoodScore, type Goals, type GoalsFrom } from "@/lib/food-score";
 
 type Entry = {
   source?: string;
@@ -88,6 +90,7 @@ export async function syncFood(): Promise<number> {
     saved++;
   }
   if (first) await setSetting("food_backfilled", "1");
+  await sortNewFoods().catch((e) => console.error("[food sorting]", e));
   return saved;
 }
 
@@ -99,7 +102,7 @@ function cleanName(s: string, meal?: string | null) {
   return t;
 }
 
-export type FoodItem = { meal: string | null; name: string; kcal: number | null; protein: number | null; carbs: number | null };
+export type FoodItem = { meal: string | null; name: string; kcal: number | null };
 
 /**
  * One day of food. `status`: "logged" looks like a whole day (1,500 kcal or more, across at least
@@ -108,21 +111,32 @@ export type FoodItem = { meal: string | null; name: string; kcal: number | null;
 export type FoodDay = {
   day: string;
   kcal: number;
-  protein: number;
-  carbs: number;
-  fat: number;
-  fibre: number;
   meals: number;
   status: "logged" | "partly" | "none";
+  /** Nutrition score, 0–10. Only for logged days whose foods have been sorted, once goals are set. */
+  quality: FoodScore | null;
   items: FoodItem[];
 };
 
 export const FULL_DAY_KCAL = 1500;
 
+/** Daily goals, as set in MyFitnessPal and typed into Settings (setting `nutrition_goals`). */
+export async function nutritionGoals(): Promise<GoalsFrom[]> {
+  const raw = await getSetting("nutrition_goals");
+  return raw ? (JSON.parse(raw) as GoalsFrom[]) : [];
+}
+
+export async function saveNutritionGoals(goals: Goals) {
+  await setSetting("nutrition_goals", JSON.stringify(withGoals(await nutritionGoals(), today(), goals)));
+}
+
 /** Every day from `from` to `to` (inclusive), with nothing-logged days included. */
 export async function foodDays(from: string, to: string): Promise<FoodDay[]> {
+  const goalList = await nutritionGoals();
   const rows = await sql(
-    "SELECT day, meal, name, whole_day, kcal, protein_g, carbs_g, fat_g, fibre_g FROM food WHERE user_id = $1 AND day >= $2 AND day <= $3 ORDER BY day, id",
+    `SELECT f.day, f.meal, f.name, f.whole_day, f.kcal, f.protein_g, f.carbs_g, k.level
+     FROM food f LEFT JOIN food_kinds k ON k.name = f.name
+     WHERE f.user_id = $1 AND f.day >= $2 AND f.day <= $3 ORDER BY f.day, f.id`,
     [await uid(), from, to],
   );
   const byDay = new Map<string, typeof rows>();
@@ -135,23 +149,32 @@ export async function foodDays(from: string, to: string): Promise<FoodDay[]> {
     const use = meals.length ? meals : all;
     const sum = (k: string) => use.reduce((t, r) => t + (Number(r[k]) || 0), 0);
     const kcal = sum("kcal");
+    const goals = goalsOn(goalList, d);
     const mealCount = new Set(meals.map((r) => r.meal ?? "other")).size;
-    const whole = !meals.length && all.length > 0;
+    // MyFitnessPal also sends vitamin-only totals with no calories: those aren't a logged day.
+    const whole = !meals.length && kcal > 0;
+    const status = !use.length || (!meals.length && !kcal) ? "none" : whole || (kcal >= FULL_DAY_KCAL && mealCount >= 2) ? "logged" : "partly";
     out.push({
       day: d,
       kcal,
-      protein: sum("protein_g"),
-      carbs: sum("carbs_g"),
-      fat: sum("fat_g"),
-      fibre: sum("fibre_g"),
       meals: mealCount,
-      status: !use.length ? "none" : whole || (kcal >= FULL_DAY_KCAL && mealCount >= 2) ? "logged" : "partly",
-      items: use.map((r) => ({
+      status,
+      quality:
+        goals && status === "logged" && meals.length
+          ? foodScore(
+              { kcal, protein: sum("protein_g"), carbs: sum("carbs_g") },
+              goals,
+              meals.map((r) => ({
+                name: r.name,
+                kcal: r.kcal == null ? null : Number(r.kcal),
+                level: (r.level as FoodLevel | null) ?? null,
+              })),
+            )
+          : null,
+      items: (status === "none" ? [] : use).map((r) => ({
         meal: r.meal,
         name: r.name,
         kcal: r.kcal == null ? null : Number(r.kcal),
-        protein: r.protein_g == null ? null : Number(r.protein_g),
-        carbs: r.carbs_g == null ? null : Number(r.carbs_g),
       })),
     });
   }
