@@ -48,9 +48,10 @@ export const HELP = {
         h: "Changing the plan",
         items: [
           "Tap + on a day to add a session.",
+          "In Week, Add lifting from the Block puts your usual lifting sessions on their days with that week's numbers. Change those sessions at the bottom of the Block tab.",
           "Press and hold a session, then drag it to another day.",
           "On a computer, Week shows Monday to Sunday side by side with a short summary of each session. Click a day to see it in full underneath, and click a session there to open it.",
-          "Click Home (blue) or Third Space (pink) on a session to colour it. The colours show on your phone too.",
+          "In Week, click Home (blue) or Third Space (pink) on a day and every one of that weekday is set, until you change it. It's the same usual week as the Where view, where you can change a single date.",
           "Select lets you tick sessions (or a whole day) to Copy or Delete them.",
           "After copying, Paste on a day, or Paste week here to copy a full week onto the same weekdays.",
         ],

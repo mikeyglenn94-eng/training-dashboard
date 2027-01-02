@@ -5,7 +5,7 @@
  * unplanned run, `m<log id>` for unplanned lifting). WODs and rides aren't scored (Mikey's choice).
  * Later these get set against food, sleep and recovery.
  */
-import { sql } from "@/lib/db";
+import { getSetting, setSetting, sql } from "@/lib/db";
 import { activitiesBetween, completion, plannedBetween, type Activity, type Exercise, type Planned } from "@/lib/data";
 import { addDays, label, today } from "@/lib/dates";
 import { plannedKm, targetPaces } from "@/lib/running";
@@ -140,7 +140,18 @@ export async function planScoreNow(p: Planned): Promise<PlanScore | null> {
 
 export type ToScore = { key: string; day: string; dayLabel: string; kind: string; title: string; href: string | null };
 
-/** Runs and lifting done in the last `days` days that he hasn't scored himself yet, newest first. */
+/** Sessions put away with Done on Home (setting `score_dismissed`, newest last). */
+async function dismissed(): Promise<string[]> {
+  const raw = await getSetting("score_dismissed");
+  return raw ? (JSON.parse(raw) as string[]) : [];
+}
+
+export async function dismissScores(keys: string[]) {
+  const all = [...new Set([...(await dismissed()), ...keys])].slice(-100);
+  await setSetting("score_dismissed", JSON.stringify(all));
+}
+
+/** Runs and lifting done in the last `days` days that he hasn't scored himself or put away with Done, newest first. */
 export async function unscored(days = 3): Promise<ToScore[]> {
   const to = today();
   const from = addDays(to, -days);
@@ -158,10 +169,10 @@ export async function unscored(days = 3): Promise<ToScore[]> {
     }
     if (a.source === "manual" && !a.plannedId) items.push({ key: a.id, day: a.day, dayLabel: "", kind: "strength", title: a.name, href: `/lifts/${a.id.slice(1)}` });
   }
-  const done = await scoresFor(items.map((i) => i.key));
+  const [done, away] = await Promise.all([scoresFor(items.map((i) => i.key)), dismissed()]);
   const t = today();
   return items
-    .filter((i) => done[i.key]?.self == null)
+    .filter((i) => done[i.key]?.self == null && !away.includes(i.key))
     .map((i) => ({ ...i, dayLabel: i.day === t ? "Today" : i.day === addDays(t, -1) ? "Yesterday" : label(i.day, { weekday: "long" }) }))
     .sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
 }

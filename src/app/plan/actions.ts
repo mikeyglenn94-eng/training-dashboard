@@ -1,9 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { addDays, isDay, weekStart } from "@/lib/dates";
+import { addDays, isDay, today, weekStart } from "@/lib/dates";
 import { sql } from "@/lib/db";
-import { fillWeek, publishWeek } from "@/lib/planner";
+import { addLifting, fillWeek, publishWeek } from "@/lib/planner";
 import { getBoard, saveBoard } from "@/lib/board";
 import { KINDS } from "@/lib/sports";
 import { uid } from "@/lib/user";
@@ -16,6 +16,15 @@ export async function fillWeekAction(week: string) {
   const m = monday(week);
   if (!m) return { made: 0, skipped: [] as string[], block: null as string | null };
   const r = await fillWeek(m);
+  done();
+  return r;
+}
+
+/** Schedule: put the week's lifting on the calendar. */
+export async function addLiftingAction(week: string) {
+  const m = monday(week);
+  if (!m) return null;
+  const r = await addLifting(m, today());
   done();
   return r;
 }

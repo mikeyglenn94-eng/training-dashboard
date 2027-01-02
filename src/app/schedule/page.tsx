@@ -10,6 +10,7 @@ import { syncIfStale } from "@/lib/strava";
 import { blockLabel } from "@/lib/planner";
 import ViewSwitch from "@/components/ViewSwitch";
 import WhereWeek from "@/components/WhereWeek";
+import { placesIn } from "@/lib/session-place";
 import { places, whereBetween } from "@/lib/where";
 
 export const metadata = { title: "Schedule" };
@@ -52,7 +53,7 @@ export default async function Schedule({ searchParams }: PageProps<"/schedule">)
   const week = Array.from({ length: 7 }, (_, i) => addDays(weekStart(date), i));
   const from = days[0] < week[0] ? days[0] : week[0];
   const to = days[days.length - 1] > week[6] ? days[days.length - 1] : week[6];
-  const [planned, synced, block] = await Promise.all([plannedBetween(from, to), activitiesBetween(from, to), blockLabel(view === "month" ? now : date)]);
+  const [planned, synced, block, where] = await Promise.all([plannedBetween(from, to), activitiesBetween(from, to), blockLabel(view === "month" ? now : date), view === "week" ? whereBetween(from, to) : []]);
   const acts = withWods(synced, planned, now);
 
   const calPlanned: CalPlanned[] = planned.map((p) => ({ ...p, ...completion(p, acts) }));
@@ -85,6 +86,7 @@ export default async function Schedule({ searchParams }: PageProps<"/schedule">)
         next={next}
         planned={calPlanned}
         acts={calActs}
+        places={Object.fromEntries(where.map((w) => [w.day, placesIn(w.plan)]))}
       />
     </Shell>
   );

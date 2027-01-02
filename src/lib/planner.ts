@@ -1,7 +1,7 @@
 /** Week planner data: saved sessions (templates), drafts, and where a day sits in the block. */
 import { claimLock, getSetting, setSetting, sql } from "./db";
 import { addDays, diffDays, label, weekStart } from "./dates";
-import { endDay, listBoards, weekOf } from "./board";
+import { currentBoard, endDay, listBoards, weekOf } from "./board";
 import type { Board } from "./board-core";
 import { draftNotes, templatesFromHistory, type PlanItem, type Template } from "./planner-core";
 import { uid } from "./user";
@@ -95,6 +95,35 @@ export async function fillWeek(monday: string): Promise<{ made: number; skipped:
     made++;
   }
   return { made, skipped, block: at ? `${at.name} · Week ${at.week} of ${at.weeks}` : null };
+}
+
+/**
+ * Schedule's "Add lifting from the Block": each saved session goes straight onto the calendar on
+ * its usual day with that week's Block numbers. Skips sessions already there that week (same
+ * title) and days that have gone. Returns the new ids so it can be undone.
+ */
+export async function addLifting(monday: string, today: string): Promise<{ ids: number[]; already: string[]; past: string[]; block: string | null }> {
+  const me = await uid();
+  const boards = await listBoards();
+  let templates = await listTemplates();
+  if (!templates.length && (await seedTemplates(await currentBoard(), monday))) templates = await listTemplates();
+  const existing = await sql("SELECT title FROM planned WHERE user_id = $1 AND day >= $2 AND day <= $3", [me, monday, addDays(monday, 6)]);
+  const have = new Set(existing.map((r) => String(r.title).trim().toLowerCase()));
+  const at = blockAt(boards, monday);
+  const ids: number[] = [];
+  const already: string[] = [];
+  const past: string[] = [];
+  for (const t of templates) {
+    const day = addDays(monday, t.weekday);
+    if (have.has(t.title.trim().toLowerCase())) already.push(t.title);
+    else if (day < today) past.push(t.title);
+    else {
+      const notes = at ? draftNotes(t, at.board.lifts, at.week) : draftNotes({ ...t, liftId: null }, [], 1);
+      const [row] = await sql("INSERT INTO planned (day, kind, title, notes, user_id) VALUES ($1,$2,$3,$4,$5) RETURNING id", [day, t.kind, t.title, notes, me]);
+      ids.push(row.id as number);
+    }
+  }
+  return { ids, already, past, block: at ? `${at.name}, week ${at.week} of ${at.weeks}` : null };
 }
 
 /** Put a week's drafts on the calendar. */

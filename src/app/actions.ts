@@ -7,7 +7,7 @@ import { COOKIE, safeEqual, sessionToken } from "@/lib/auth";
 import { deleteSetting, getSettingOf, setSetting, sql } from "@/lib/db";
 import { OWNER_ID, isOwner, uid } from "@/lib/user";
 import { addDays, diffDays, isDay, weekStart } from "@/lib/dates";
-import { sessionPlace } from "@/lib/session-place";
+import { DAY_PLACES, togglePlace } from "@/lib/session-place";
 import { KINDS } from "@/lib/sports";
 import { syncStrava } from "@/lib/strava";
 import { cleanExercises, cleanGroups, cleanOrder, cleanSkipped } from "@/lib/clean";
@@ -122,18 +122,21 @@ export async function pastePlanned(ids: number[], target: string, alignWeek = fa
   // alignWeek keeps every session on the same weekday (Monday lands on Monday).
   const offset = alignWeek ? diffDays(weekStart(rows[0].day), weekStart(target)) : diffDays(rows[0].day, target);
   for (const r of rows) {
-    await sql("INSERT INTO planned (day, kind, title, notes, user_id, place) VALUES ($1,$2,$3,$4,$5,$6)", [
-      addDays(r.day, offset), r.kind, r.title, r.notes, me, r.place ?? null,
+    await sql("INSERT INTO planned (day, kind, title, notes, user_id) VALUES ($1,$2,$3,$4,$5)", [
+      addDays(r.day, offset), r.kind, r.title, r.notes, me,
     ]);
   }
   revalidatePath("/", "layout");
   return rows.length;
 }
 
-/** Mark where a planned session will be done (Home or Third Space), or null to clear it. */
-export async function setPlannedPlace(id: number, place: string | null) {
-  if (!Number.isInteger(id) || (place !== null && !sessionPlace(place))) return;
-  await sql("UPDATE planned SET place = $1 WHERE id = $2 AND user_id = $3", [place, id, await uid()]);
+/** Schedule's week: click Home or Third Space on a day and every one of that weekday follows, until changed. */
+export async function toggleWeekdayPlace(day: string, place: string) {
+  const p = DAY_PLACES.find((x) => x.id === place);
+  if (!p || !isDay(day)) return;
+  const { cleanPlan, saveUsual, whereBetween } = await import("@/lib/where");
+  const [shown] = await whereBetween(day, day);
+  await saveUsual(day, cleanPlan(togglePlace(shown.plan, p.id)));
   revalidatePath("/schedule");
 }
 
@@ -169,8 +172,8 @@ export async function copyLastWeek(form: FormData) {
   const rows = await sql("SELECT * FROM planned WHERE day >= $1 AND day < $2 AND user_id = $3", [prev, start, me]);
   for (const r of rows) {
     const offset = Math.round((Date.parse(r.day) - Date.parse(prev)) / 86400000);
-    await sql("INSERT INTO planned (day, kind, title, notes, user_id, place) VALUES ($1,$2,$3,$4,$5,$6)", [
-      addDays(start, offset), r.kind, r.title, r.notes, me, r.place ?? null,
+    await sql("INSERT INTO planned (day, kind, title, notes, user_id) VALUES ($1,$2,$3,$4,$5)", [
+      addDays(start, offset), r.kind, r.title, r.notes, me,
     ]);
   }
   revalidatePath("/", "layout");
@@ -391,6 +394,15 @@ export async function saveScoreAction(key: string, day: string, kind: string, fi
   const { saveSelf } = await import("@/lib/score");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !["run", "strength"].includes(kind)) throw new Error("bad session");
   await saveSelf(key, day, kind, fields);
+}
+
+/** Home: put the listed sessions away without scoring them. */
+export async function dismissScoresAction(keys: unknown) {
+  const list = (Array.isArray(keys) ? keys : []).map(String).filter((k) => /^[psm]\d+$/.test(k)).slice(0, 30);
+  if (!list.length) return;
+  const { dismissScores } = await import("@/lib/score");
+  await dismissScores(list);
+  revalidatePath("/");
 }
 
 /** "Where" on the Schedule: one date's plan, or the usual plan for that weekday. */

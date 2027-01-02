@@ -33,7 +33,7 @@ export type Activity = {
   whoopId?: string;
 };
 
-export type Planned = { id: number; day: string; kind: Kind; title: string; notes: string; place?: string | null };
+export type Planned = { id: number; day: string; kind: Kind; title: string; notes: string };
 
 export async function activitiesBetween(from: string, to: string): Promise<Activity[]> {
   const cardio = await sql(

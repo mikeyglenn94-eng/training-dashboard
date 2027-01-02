@@ -21,6 +21,7 @@ import { athleteDataReady } from "@/lib/athletedata";
 import { foodDays, nutritionGoals, syncFoodIfStale, FULL_DAY_KCAL, type FoodDay } from "@/lib/food";
 import { refreshPlanScores, unscored, type ToScore } from "@/lib/score";
 import ScoreCard from "@/components/ScoreCard";
+import ScoreDone from "@/components/ScoreDone";
 
 type Range = "week" | "month";
 
@@ -383,8 +384,8 @@ export default async function Home({ searchParams }: PageProps<"/">) {
 
 function ScoreList({ items }: { items: ToScore[] }) {
   return (
-    <section className="card mb-4">
-      <h2 className="label mb-1">Score your sessions</h2>
+    // Keyed by what's listed, so a new session brings the card back after Done.
+    <ScoreDone key={items.map((i) => i.key).join()} keys={items.map((i) => i.key)}>
       <p className="mb-3 text-sm text-zinc-400">How did each one feel? This is what food, sleep and recovery get compared against.</p>
       <ul className="space-y-4">
         {items.map((i) => (
@@ -401,7 +402,7 @@ function ScoreList({ items }: { items: ToScore[] }) {
           </li>
         ))}
       </ul>
-    </section>
+    </ScoreDone>
   );
 }
 

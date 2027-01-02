@@ -386,7 +386,7 @@ function ItemSheet({
 }
 
 /** The saved sessions the week's lifting is drafted from. */
-function Templates({ templates, lifts }: { templates: Template[]; lifts: { id: string; name: string }[] }) {
+export function Templates({ templates, lifts }: { templates: Template[]; lifts: { id: string; name: string }[] }) {
   const [editing, setEditing] = useState<TemplateInput | null>(null);
   return (
     <section className="card">
